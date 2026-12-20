@@ -38,7 +38,7 @@ def draw_scene(scene_index, variant, frame_index, frames, size, seed):
     d = ImageDraw.Draw(image)
 
     # Sky and sun
-    sky = (lerp(102, 235, t * 0.25), lerp(157, 190, t * 0.25), lerp(205, 125, t * 0.25))
+    sky = (int(lerp(102, 235, t * 0.25)), int(lerp(157, 190, t * 0.25)), int(lerp(205, 125, t * 0.25)))
     d.rectangle((0, 0, w, int(h * .64)), fill=sky)
     sun_x = int(w * (.78 - .12 * t))
     d.ellipse((sun_x - size//14, h//8, sun_x + size//14, h//8 + size//7), fill=(255, 218, 145))
