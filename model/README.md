@@ -1,48 +1,64 @@
 # RIKSDO model research runtime
 
-This directory contains an original, randomly initialized, compact text-conditioned diffusion model. It does not download pretrained weights, use Hugging Face, or call a hosted image-generation API.
+RIKSDO is being developed as a from-scratch research project. Its image and temporal-video networks are initialized randomly; this repository does not download pretrained weights, use Hugging Face, or call a hosted image-generation API.
 
-## What it is (and is not)
+## Model components
 
-- The architecture and weights are initialized locally from random values.
-- Training learns from image/caption pairs supplied by the project owner.
-- The starter configuration generates 64x64 research images. It is not a cinematic production model.
-- There is no pretrained text encoder: prompts are encoded as UTF-8 bytes.
-- Video generation is not implemented yet. A genuine video model needs a temporal architecture and a substantial video dataset; the API must not claim to generate video until that model is trained and evaluated.
+- `riksdo_model.py`: byte-level text-conditioned image diffusion denoiser.
+- `train.py`: image/caption training loop from random initialization.
+- `video_model.py`: spatial-temporal 3D-convolution diffusion denoiser, conditioned on a clip's first frame and its caption.
+- `train_video.py`: trains the temporal model from video/caption pairs.
+- `serve.py`: image inference API. It refuses generation until an image checkpoint is trained and mounted. Video inference remains disabled until a trained temporal checkpoint and validated sampler are integrated.
 
-## Dataset
+These are original starter architectures, not production-quality cinematic models. The image starter targets 64x64 research images. The video starter targets short low-resolution clips. Quality depends on dataset scale, caption quality, compute, and evaluation.
 
-Create:
+## Dataset rules and layout
+
+Use only media you own or have permission to use for model training. Keep a caption file for every asset.
+
 ```
 data/
   images/
     scene_001.jpg
+  videos/
+    motion_001.mp4
   captions/
     scene_001.txt
+    motion_001.txt
 ```
-Use only images you own or have permission to use. Each caption file should describe its matching image. Start with a small curated dataset for a smoke test; meaningful quality requires a much larger, diverse, consistently captioned dataset.
 
-## Train from random initialization
+Image captions should describe the scene, subjects, composition, lighting, and style. Video captions should additionally describe visible motion and camera movement. Avoid private or sensitive footage.
 
-Install dependencies in a Python environment with a compatible PyTorch build:
+## Train the image model from scratch
+
 ```bash
 pip install -r requirements.txt
 python train.py --data data --epochs 10 --batch-size 8 --size 64
 ```
-The first training run starts from random weights. Checkpoints are saved to `checkpoints/riksdo-image.pt`.
 
-## Run API
+The initial weights are random. Checkpoints are saved to `checkpoints/riksdo-image.pt`.
+
+## Train the temporal video model from scratch
+
+```bash
+python train_video.py --data data --epochs 10 --batch-size 1 --size 64 --frames 8
+```
+
+The first frame is supplied as a conditioning signal; the network learns temporal denoising over the sampled clip. The starter configuration is deliberately small and is not a cinematic video generator.
+
+## Run image inference API
 
 ```bash
 RIKSDO_CHECKPOINT=checkpoints/riksdo-image.pt uvicorn serve:app --host 0.0.0.0 --port 8000
 ```
+
 - `GET /health`
 - `POST /v1/images/generations` with JSON `{"prompt":"a red bicycle in a quiet garden","steps":50,"seed":42}`
 
-The image response contains `image_base64`. If no trained checkpoint exists, generation returns HTTP 503 instead of pretending an image was generated.
+The response contains `image_base64`. If no trained image checkpoint exists, generation returns HTTP 503. Video generation returns HTTP 501 until temporal checkpoint loading, safe image conditioning, and video encoding are implemented and tested.
 
 ## Compute and roadmap
 
-CPU is suitable only for code checks and tiny experiments. Training at useful scale needs GPU memory, time, and a carefully curated licensed dataset. Do not put private keys in this folder or in the Android app.
+CPU is suitable for code checks and tiny experiments only. Training beyond toy experiments requires GPU memory, time, and a carefully curated, licensed dataset. A normal free CPU web-service instance is not suitable for high-quality image or video training/inference.
 
-Next research milestones: improve resolution and text conditioning, build validation metrics and sample grids, then design and train a separate temporal video model from scratch.
+Next steps: validate dataset ingestion, train small checkpoints on a permitted dataset, add sample grids and held-out validation, improve prompt conditioning and resolution, then implement and evaluate the temporal inference sampler before enabling video generation. No model should be described as trained until an actual checkpoint and evaluation results exist.
