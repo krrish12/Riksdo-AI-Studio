@@ -30,13 +30,12 @@ jobs:
         run: python -m pip install --upgrade pip pillow numpy imageio imageio-ffmpeg
       - name: Generate original synthetic scenes and clips
         run: |
-          python model/generate_synthetic_dataset.py --out generated-data --scenes "${{ inputs.scenes }}" --variants "${{ inputs.variants }}" --frames "${{ inputs.frames }}" --size 128 --fps 8
-          python model/validate_dataset.py --data generated-data --min-images 1
+          python model/generate_synthetic_dataset.py --out data --scenes "${{ inputs.scenes }}" --variants "${{ inputs.variants }}" --frames "${{ inputs.frames }}" --size 128 --fps 8
+          python model/validate_dataset.py --data data --min-images 1
           python model/validate_dataset.py --data generated-data --min-images 1 --min-videos 1
       - name: Package dataset
         run: |
-          cd generated-data
-          zip -qr ../riksdo-synthetic-dataset.zip .
+          zip -qr riksdo-synthetic-dataset.zip data
       - uses: actions/upload-artifact@v4
         with:
           name: riksdo-synthetic-dataset
