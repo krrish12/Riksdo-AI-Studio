@@ -1,53 +1,221 @@
 """Inference API for trained RIKSDO checkpoints; refuses generation if untrained."""
-import os, io, base64
+import os
+import io
+import base64
 from pathlib import Path
+
+import imageio.v3 as iio
+import numpy as np
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from PIL import Image
 import torch
-from riksdo_model import RiksdoDiffusion, encode_prompt, cosine_schedule
 
-app=FastAPI(title="RIKSDO Model API",version="0.1.0")
-device="cuda" if torch.cuda.is_available() else "cpu"
-model=None; betas=alphas=abar=None; image_size=64
+from riksdo_model import RiksdoDiffusion, encode_prompt, cosine_schedule
+from video_model import RiksdoVideoDiffusion
+
+app = FastAPI(title="RIKSDO Model API", version="0.2.0")
+device = "cuda" if torch.cuda.is_available() else "cpu"
+image_model = None
+video_model = None
+image_abar = None
+video_abar = None
+image_size = 64
+video_size = 64
+video_frames = 8
+
+
 class ImageRequest(BaseModel):
-    prompt:str=Field(min_length=3,max_length=1000)
-    steps:int=Field(default=50,ge=5,le=250)
-    seed:int=Field(default=42,ge=0,le=2147483647)
+    prompt: str = Field(min_length=3, max_length=1000)
+    steps: int = Field(default=50, ge=5, le=250)
+    seed: int = Field(default=42, ge=0, le=2147483647)
+
+
+class VideoRequest(BaseModel):
+    prompt: str = Field(min_length=3, max_length=1000)
+    image_base64: str = Field(min_length=32)
+    steps: int = Field(default=50, ge=5, le=250)
+    fps: int = Field(default=8, ge=2, le=24)
+    seed: int = Field(default=42, ge=0, le=2147483647)
+
+
+def _load_checkpoint(path, model_class):
+    if not Path(path).exists():
+        return None, None
+    checkpoint = torch.load(path, map_location=device, weights_only=True)
+    model = model_class().to(device)
+    model.load_state_dict(checkpoint["model"])
+    model.eval()
+    betas = cosine_schedule(model.max_steps, device)
+    alpha_bar = torch.cumprod(1 - betas, dim=0)
+    return (model, alpha_bar), checkpoint
+
 
 @app.on_event("startup")
-def load_model():
-    global model,betas,alphas,abar,image_size
-    path=os.getenv("RIKSDO_CHECKPOINT","checkpoints/riksdo-image.pt")
-    if not Path(path).exists(): return
-    ckpt=torch.load(path,map_location=device,weights_only=True); image_size=int(ckpt.get("size",64))
-    model=RiksdoDiffusion().to(device); model.load_state_dict(ckpt["model"]); model.eval()
-    betas=cosine_schedule(model.max_steps,device); alphas=1-betas; abar=torch.cumprod(alphas,0)
+def load_models():
+    global image_model, video_model, image_abar, video_abar
+    global image_size, video_size, video_frames
+
+    image_result, image_checkpoint = _load_checkpoint(
+        os.getenv("RIKSDO_CHECKPOINT", "checkpoints/riksdo-image.pt"),
+        RiksdoDiffusion,
+    )
+    if image_result:
+        image_model, image_abar = image_result
+        image_size = int(image_checkpoint.get("size", 64))
+
+    video_result, video_checkpoint = _load_checkpoint(
+        os.getenv("RIKSDO_VIDEO_CHECKPOINT", "checkpoints/riksdo-video.pt"),
+        RiksdoVideoDiffusion,
+    )
+    if video_result:
+        video_model, video_abar = video_result
+        video_size = int(video_checkpoint.get("size", 64))
+        video_frames = int(video_checkpoint.get("frames", 8))
+
 
 @app.get("/health")
 def health():
-    return {"status":"ok","model_loaded":model is not None,"device":device,"resolution":image_size}
+    return {
+        "status": "ok",
+        "device": device,
+        "image_model_loaded": image_model is not None,
+        "image_resolution": image_size,
+        "video_model_loaded": video_model is not None,
+        "video_resolution": video_size,
+        "video_frames": video_frames,
+    }
+
 
 @app.post("/v1/images/generations")
 @torch.inference_mode()
-def generate(req:ImageRequest):
-    if model is None: raise HTTPException(503,"RIKSDO checkpoint not trained or not mounted. Train first; no fake output is returned.")
-    g=torch.Generator(device=device).manual_seed(req.seed)
-    x=torch.randn((1,3,image_size,image_size),generator=g,device=device)
-    tokens=encode_prompt(req.prompt).unsqueeze(0).to(device)
-    schedule=torch.linspace(model.max_steps-1,0,req.steps,device=device).long()
-    for i,tv in enumerate(schedule):
-        t=int(tv.item()); ti=torch.tensor([t],device=device)
-        eps=model(x,ti,tokens); at=abar[t]
-        x0=((x-torch.sqrt(1-at)*eps)/torch.sqrt(at)).clamp(-1,1)
-        if i+1<len(schedule):
-            prev=int(schedule[i+1].item()); ap=abar[prev]
-            x=torch.sqrt(ap)*x0+torch.sqrt(1-ap)*eps
-        else: x=x0
-    arr=((x[0].permute(1,2,0).cpu()+1)*127.5).clamp(0,255).byte().numpy()
-    buf=io.BytesIO(); Image.fromarray(arr).save(buf,format="PNG")
-    return {"model":"RIKSDO-from-scratch","image_base64":base64.b64encode(buf.getvalue()).decode(),"width":image_size,"height":image_size}
+def generate_image(req: ImageRequest):
+    if image_model is None:
+        raise HTTPException(
+            503,
+            "RIKSDO image checkpoint is not trained or mounted. Train first; no fake output is returned.",
+        )
+    generator = torch.Generator(device=device).manual_seed(req.seed)
+    sample = torch.randn(
+        (1, 3, image_size, image_size), generator=generator, device=device
+    )
+    tokens = encode_prompt(req.prompt).unsqueeze(0).to(device)
+    schedule = torch.linspace(
+        image_model.max_steps - 1, 0, req.steps, device=device
+    ).long()
+
+    for index, timestep_value in enumerate(schedule):
+        timestep = int(timestep_value.item())
+        timestep_tensor = torch.tensor([timestep], device=device)
+        predicted_noise = image_model(sample, timestep_tensor, tokens)
+        current_alpha = image_abar[timestep]
+        predicted_clean = (
+            (sample - torch.sqrt(1 - current_alpha) * predicted_noise)
+            / torch.sqrt(current_alpha)
+        ).clamp(-1, 1)
+        if index + 1 < len(schedule):
+            previous_timestep = int(schedule[index + 1].item())
+            previous_alpha = image_abar[previous_timestep]
+            sample = (
+                torch.sqrt(previous_alpha) * predicted_clean
+                + torch.sqrt(1 - previous_alpha) * predicted_noise
+            )
+        else:
+            sample = predicted_clean
+
+    pixels = (
+        (sample[0].permute(1, 2, 0).cpu() + 1) * 127.5
+    ).clamp(0, 255).byte().numpy()
+    buffer = io.BytesIO()
+    Image.fromarray(pixels).save(buffer, format="PNG")
+    return {
+        "model": "RIKSDO-from-scratch",
+        "image_base64": base64.b64encode(buffer.getvalue()).decode("ascii"),
+        "width": image_size,
+        "height": image_size,
+    }
+
 
 @app.post("/v1/videos/generations")
-def generate_video():
-    raise HTTPException(501,"The from-scratch temporal video model is not trained or available yet. Video generation is intentionally disabled.")
+@torch.inference_mode()
+def generate_video(req: VideoRequest):
+    if video_model is None:
+        raise HTTPException(
+            503,
+            "RIKSDO video checkpoint is not trained or mounted. Train model/train_video.py first.",
+        )
+
+    encoded = req.image_base64.split(",", 1)[-1]
+    try:
+        image_bytes = base64.b64decode(encoded, validate=True)
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            source = source.convert("RGB")
+            width, height = source.size
+            side = min(width, height)
+            source = source.crop(
+                ((width - side) // 2, (height - side) // 2,
+                 (width + side) // 2, (height + side) // 2)
+            ).resize((video_size, video_size), Image.Resampling.BICUBIC)
+            source_array = np.asarray(source, dtype=np.float32) / 127.5 - 1.0
+    except Exception as exc:
+        raise HTTPException(400, "image_base64 must contain a valid image") from exc
+
+    source_tensor = (
+        torch.from_numpy(source_array)
+        .permute(2, 0, 1)
+        .unsqueeze(0)
+        .unsqueeze(2)
+        .to(device)
+    )
+    generator = torch.Generator(device=device).manual_seed(req.seed)
+    sample = torch.randn(
+        (1, 3, video_frames, video_size, video_size),
+        generator=generator,
+        device=device,
+    )
+    tokens = encode_prompt(req.prompt).unsqueeze(0).to(device)
+    schedule = torch.linspace(
+        video_model.max_steps - 1, 0, req.steps, device=device
+    ).long()
+
+    for index, timestep_value in enumerate(schedule):
+        timestep = int(timestep_value.item())
+        timestep_tensor = torch.tensor([timestep], device=device)
+        predicted_noise = video_model(
+            sample, timestep_tensor, tokens, source_tensor
+        )
+        current_alpha = video_abar[timestep]
+        predicted_clean = (
+            (sample - torch.sqrt(1 - current_alpha) * predicted_noise)
+            / torch.sqrt(current_alpha)
+        ).clamp(-1, 1)
+        if index + 1 < len(schedule):
+            previous_timestep = int(schedule[index + 1].item())
+            previous_alpha = video_abar[previous_timestep]
+            sample = (
+                torch.sqrt(previous_alpha) * predicted_clean
+                + torch.sqrt(1 - previous_alpha) * predicted_noise
+            )
+        else:
+            sample = predicted_clean
+
+    frames = (
+        (sample[0].permute(1, 2, 3, 0).cpu().numpy() + 1) * 127.5
+    ).clip(0, 255).astype(np.uint8)
+    output = io.BytesIO()
+    try:
+        iio.imwrite(output, frames, extension=".mp4", fps=req.fps, codec="libx264")
+    except Exception as exc:
+        raise HTTPException(
+            500, "Video encoding failed; verify the imageio ffmpeg dependency."
+        ) from exc
+
+    return {
+        "model": "RIKSDO-temporal-from-scratch",
+        "video_base64": base64.b64encode(output.getvalue()).decode("ascii"),
+        "width": video_size,
+        "height": video_size,
+        "frames": video_frames,
+        "fps": req.fps,
+        "duration_seconds": round(video_frames / req.fps, 2),
+    }
