@@ -32,7 +32,7 @@ jobs:
         run: |
           python model/generate_synthetic_dataset.py --out data --scenes "${{ inputs.scenes }}" --variants "${{ inputs.variants }}" --frames "${{ inputs.frames }}" --size 128 --fps 8
           python model/validate_dataset.py --data data --min-images 1
-          python model/validate_dataset.py --data generated-data --min-images 1 --min-videos 1
+          python model/validate_dataset.py --data data --min-images 1 --min-videos 1
       - name: Package dataset
         run: |
           zip -qr riksdo-synthetic-dataset.zip data
