@@ -17,13 +17,12 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1")
 public class GenerationController {
-  @Value("${studio.inference.base-url:}") private String inferenceBaseUrl;
+  @Value("$"+"{studio.inference.base-url:}") private String inferenceBaseUrl;
 
   public record ImageRequest(@NotBlank @Size(max=2000) String prompt,
       @Pattern(regexp="16:9|9:16|1:1") String aspectRatio) {}
   public record VideoRequest(@NotBlank @Size(max=2000) String prompt,
-      @NotBlank String imageUrl, @Pattern(regexp="16:9|9:16|1:1") String aspectRatio,
-      Integer durationSeconds) {}
+      @NotBlank @Size(max=12000000) String imageBase64) {}
 
   @GetMapping("/health")
   public Map<String,Object> health() {
@@ -38,12 +37,8 @@ public class GenerationController {
 
   @PostMapping("/generations/videos")
   public ResponseEntity<?> video(@Valid @RequestBody VideoRequest request) {
-    if (request.durationSeconds() == null || request.durationSeconds() < 1 || request.durationSeconds() > 10)
-      return ResponseEntity.badRequest().body(Map.of("error","durationSeconds must be between 1 and 10"));
-    if (!request.imageUrl().startsWith("https://"))
-      return ResponseEntity.badRequest().body(Map.of("error","imageUrl must use HTTPS"));
-    return forward("/v1/videos/generations", Map.of("prompt",request.prompt(),"imageUrl",request.imageUrl(),
-      "aspectRatio",safeRatio(request.aspectRatio()),"durationSeconds",request.durationSeconds()));
+    return forward("/v1/videos/generations", Map.of(
+      "prompt",request.prompt(),"image_base64",request.imageBase64(),"steps",30,"fps",8));
   }
 
   private String safeRatio(String ratio) { return ratio == null ? "16:9" : ratio; }
