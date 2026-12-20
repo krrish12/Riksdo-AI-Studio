@@ -3,6 +3,7 @@ import torch
 
 from riksdo_model import RiksdoDiffusion, encode_prompt, cosine_schedule
 from video_model import RiksdoVideoDiffusion
+from video_sampling import sample_video
 
 
 def main():
@@ -22,6 +23,17 @@ def main():
     video_prediction = video_model(clip, timestep, tokens, first_frame)
     assert video_prediction.shape == clip.shape, video_prediction.shape
     assert torch.isfinite(video_prediction).all(), "Video model returned non-finite values"
+
+    # The sampler must preserve the conditioning image exactly as frame zero.
+    alpha_bar = torch.cumprod(1 - cosine_schedule(100, "cpu"), dim=0)
+    source = torch.randn(1, 3, 1, 32, 32).clamp(-1, 1)
+    sampled = sample_video(
+        video_model, alpha_bar, tokens, source,
+        frames=2, steps=5, seed=9, device="cpu",
+    )
+    assert sampled.shape == (1, 3, 2, 32, 32), sampled.shape
+    assert torch.equal(sampled[:, :, :1], source), "Sampler changed the source frame"
+    assert torch.isfinite(sampled).all(), "Video sampler returned non-finite values"
 
     schedule = cosine_schedule(100, "cpu")
     assert schedule.shape == (100,)
