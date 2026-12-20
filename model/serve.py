@@ -39,10 +39,15 @@ def generate(req:ImageRequest):
     for i,tv in enumerate(schedule):
         t=int(tv.item()); ti=torch.tensor([t],device=device)
         eps=model(x,ti,tokens); at=abar[t]
-        x=(x-betas[t]/torch.sqrt(1-at)*eps)/torch.sqrt(alphas[t])
+        x0=((x-torch.sqrt(1-at)*eps)/torch.sqrt(at)).clamp(-1,1)
         if i+1<len(schedule):
-            prev=int(schedule[i+1].item()); x=x*torch.sqrt(abar[prev]/at)+torch.sqrt(1-abar[prev])*eps*0.0
-        else: x=x.clamp(-1,1)
+            prev=int(schedule[i+1].item()); ap=abar[prev]
+            x=torch.sqrt(ap)*x0+torch.sqrt(1-ap)*eps
+        else: x=x0
     arr=((x[0].permute(1,2,0).cpu()+1)*127.5).clamp(0,255).byte().numpy()
     buf=io.BytesIO(); Image.fromarray(arr).save(buf,format="PNG")
     return {"model":"RIKSDO-from-scratch","image_base64":base64.b64encode(buf.getvalue()).decode(),"width":image_size,"height":image_size}
+
+@app.post("/v1/videos/generations")
+def generate_video():
+    raise HTTPException(501,"The from-scratch temporal video model is not trained or available yet. Video generation is intentionally disabled.")
