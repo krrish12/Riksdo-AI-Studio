@@ -13,6 +13,7 @@ import torch
 
 from riksdo_model import RiksdoDiffusion, encode_prompt, cosine_schedule
 from video_model import RiksdoVideoDiffusion
+from video_sampling import sample_video
 
 app = FastAPI(title="RIKSDO Model API", version="0.2.0")
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -167,37 +168,11 @@ def generate_video(req: VideoRequest):
         .unsqueeze(2)
         .to(device)
     )
-    generator = torch.Generator(device=device).manual_seed(req.seed)
-    sample = torch.randn(
-        (1, 3, video_frames, video_size, video_size),
-        generator=generator,
-        device=device,
-    )
     tokens = encode_prompt(req.prompt).unsqueeze(0).to(device)
-    schedule = torch.linspace(
-        video_model.max_steps - 1, 0, req.steps, device=device
-    ).long()
-
-    for index, timestep_value in enumerate(schedule):
-        timestep = int(timestep_value.item())
-        timestep_tensor = torch.tensor([timestep], device=device)
-        predicted_noise = video_model(
-            sample, timestep_tensor, tokens, source_tensor
-        )
-        current_alpha = video_abar[timestep]
-        predicted_clean = (
-            (sample - torch.sqrt(1 - current_alpha) * predicted_noise)
-            / torch.sqrt(current_alpha)
-        ).clamp(-1, 1)
-        if index + 1 < len(schedule):
-            previous_timestep = int(schedule[index + 1].item())
-            previous_alpha = video_abar[previous_timestep]
-            sample = (
-                torch.sqrt(previous_alpha) * predicted_clean
-                + torch.sqrt(1 - previous_alpha) * predicted_noise
-            )
-        else:
-            sample = predicted_clean
+    sample = sample_video(
+        video_model, video_abar, tokens, source_tensor,
+        video_frames, req.steps, req.seed, device,
+    )
 
     frames = (
         (sample[0].permute(1, 2, 3, 0).cpu().numpy() + 1) * 127.5
