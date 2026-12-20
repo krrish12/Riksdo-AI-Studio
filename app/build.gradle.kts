@@ -10,9 +10,10 @@ android {
         applicationId = "com.riksdo.aistudio"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
-        val apiBase = providers.gradleProperty("STUDIO_API_BASE_URL").orElse("https://YOUR-BACKEND.onrender.com").get()
+        versionCode = 3
+        versionName = "1.2.0"
+        val apiBase = providers.gradleProperty("STUDIO_API_BASE_URL")
+            .orElse("https://riksdo-studio-backend.onrender.com").get()
         buildConfigField("String", "API_BASE_URL", "\"$apiBase\"")
     }
     compileOptions {
