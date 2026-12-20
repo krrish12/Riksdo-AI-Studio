@@ -20,4 +20,8 @@ jobs:
         with:
           python-version: '3.11'
       - name: Compile model sources
-        run: python -m py_compile model/riksdo_model.py model/train.py model/video_model.py model/train_video.py model/serve.py model/validate_dataset.py
+        run: python -m py_compile model/riksdo_model.py model/train.py model/video_model.py model/train_video.py model/serve.py model/validate_dataset.py model/build_prompt_manifest.py
+      - name: Validate prompt manifest generation
+        run: |
+          python model/build_prompt_manifest.py --out /tmp/riksdo-scenes.jsonl
+          python -c "import json; p='/tmp/riksdo-scenes.jsonl'; rows=[json.loads(x) for x in open(p, encoding='utf-8')]; assert len(rows) >= 10; assert all(r.get('image_prompt') and r.get('video_motion_prompt') and r.get('caption') for r in rows); print(f'Validated {len(rows)} scene prompts')"
