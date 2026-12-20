@@ -1,8 +1,13 @@
 package com.riksdo.aistudio
 
+import android.net.Uri
 import android.os.Bundle
+import android.util.Base64
+import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,12 +22,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -40,13 +49,35 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun StudioScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf("") }
-    var imageUrl by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf("Text to Image") }
     var ratio by remember { mutableStateOf("16:9") }
+    var imageBase64 by remember { mutableStateOf<String?>(null) }
+    var imageName by remember { mutableStateOf("") }
+    var videoPath by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf("Connect a deployed backend to begin.") }
+    var result by remember { mutableStateOf("Choose a mode and connect your trained RIKSDO model.") }
     val scroll = rememberScrollState()
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Could not read selected image")
+                require(bytes.size <= 8 * 1024 * 1024) { "Select an image smaller than 8 MB." }
+                imageBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                imageName = uri.lastPathSegment ?: "Selected image"
+                videoPath = null
+                result = "Image selected. Add a motion prompt and generate."
+            } catch (e: Exception) {
+                imageBase64 = null
+                result = "Image selection failed: " + (e.message ?: "unknown error")
+            }
+        }
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Accent)) {
         Scaffold(containerColor = Ink) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).padding(20.dp)) {
@@ -60,46 +91,86 @@ private fun StudioScreen() {
                 }
                 Spacer(Modifier.height(28.dp))
                 Text("Create beyond imagination.", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Text("Write a scene, then create an image or animate an image.", color = Muted)
+                Text("Generate with your own RIKSDO model runtime.", color = Muted)
                 Spacer(Modifier.height(22.dp))
                 Text("CREATE MODE", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(9.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ModeTile("Text to Image", Icons.Default.Photo, mode == "Text to Image", Modifier.weight(1f)) { mode = "Text to Image" }
-                    ModeTile("Image to Video", Icons.Default.Movie, mode == "Image to Video", Modifier.weight(1f)) { mode = "Image to Video" }
+                    ModeTile("Text to Image", Icons.Default.Photo, mode == "Text to Image", Modifier.weight(1f)) {
+                        mode = "Text to Image"; videoPath = null
+                    }
+                    ModeTile("Image to Video", Icons.Default.Movie, mode == "Image to Video", Modifier.weight(1f)) {
+                        mode = "Image to Video"; videoPath = null
+                    }
                 }
                 Spacer(Modifier.height(20.dp))
-                Text("YOUR PROMPT", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Text(if (mode == "Image to Video") "MOTION PROMPT" else "IMAGE PROMPT", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, modifier = Modifier.fillMaxWidth().height(135.dp),
-                    placeholder = { Text("Describe your cinematic scene…", color = Muted) }, shape = RoundedCornerShape(16.dp))
+                OutlinedTextField(
+                    value = prompt, onValueChange = { prompt = it },
+                    modifier = Modifier.fillMaxWidth().height(135.dp),
+                    placeholder = { Text(if (mode == "Image to Video") "Describe movement and camera motion…" else "Describe your cinematic scene…", color = Muted) },
+                    shape = RoundedCornerShape(16.dp)
+                )
                 if (mode == "Image to Video") {
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(value = imageUrl, onValueChange = { imageUrl = it }, modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Source image URL") }, placeholder = { Text("https://…") }, singleLine = true)
+                    OutlinedButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Photo, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (imageBase64 == null) "Choose source image" else "Change source image")
+                    }
+                    if (imageBase64 != null) Text("Selected: " + imageName, color = Muted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.height(16.dp))
                 Text("ASPECT RATIO", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("16:9", "9:16", "1:1").forEach { FilterChip(selected = ratio == it, onClick = { ratio = it }, label = { Text(it) }) }
+                    listOf("16:9", "9:16", "1:1").forEach {
+                        FilterChip(selected = ratio == it, onClick = { ratio = it }, label = { Text(it) })
+                    }
                 }
                 Spacer(Modifier.height(18.dp))
-                Button(onClick = {
-                    busy = true
-                    result = "Sending request…"
-                    kotlinx.coroutines.MainScope().launch {
-                        val path = if (mode == "Text to Image") "/api/v1/generations/images" else "/api/v1/generations/videos"
-                        val payload = if (mode == "Text to Image")
-                            """{"prompt":${json(prompt)},"aspectRatio":"$ratio"}"""
-                        else """{"prompt":${json(prompt)},"imageUrl":${json(imageUrl)},"aspectRatio":"$ratio","durationSeconds":5}"""
-                        result = try { postJson(BuildConfig.API_BASE_URL.trimEnd('/') + path, payload) }
-                        catch (e: Exception) { "Request failed: ${e.message ?: "network error"}" }
-                        busy = false
-                    }
-                }, enabled = prompt.isNotBlank() && !busy && (mode != "Image to Video" || imageUrl.startsWith("https://")),
-                    modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(15.dp)) {
+                Button(
+                    onClick = {
+                        busy = true
+                        videoPath = null
+                        result = "Sending image and prompt to RIKSDO…"
+                        scope.launch {
+                            result = try {
+                                val isVideo = mode == "Image to Video"
+                                val endpoint = BuildConfig.API_BASE_URL.trimEnd('/') +
+                                    if (isVideo) "/api/v1/generations/videos" else "/api/v1/generations/images"
+                                val payloadObject = JSONObject().put("prompt", prompt)
+                                if (isVideo) payloadObject.put("imageBase64", imageBase64)
+                                else payloadObject.put("aspectRatio", ratio)
+                                val response = postJson(endpoint, payloadObject.toString())
+                                val split = response.indexOf('\n')
+                                val status = response.substring(0, split).trim().toIntOrNull() ?: 0
+                                val body = if (split >= 0) response.substring(split + 1) else response
+                                if (status !in 200..299) {
+                                    "RIKSDO request failed (HTTP " + status + "): " + body
+                                } else if (isVideo) {
+                                    val encoded = JSONObject(body).getString("video_base64")
+                                    val file = File(context.cacheDir, "riksdo-" + System.currentTimeMillis() + ".mp4")
+                                    file.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
+                                    videoPath = file.absolutePath
+                                    "Video generated by RIKSDO. Preview below."
+                                } else "Image response received: " + body
+                            } catch (e: Exception) {
+                                "Generation failed: " + (e.message ?: "network error")
+                            }
+                            busy = false
+                        }
+                    },
+                    enabled = prompt.isNotBlank() && !busy && (mode != "Image to Video" || !imageBase64.isNullOrBlank()),
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(15.dp)
+                ) {
                     if (busy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else { Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Create with AI", fontWeight = FontWeight.Bold) }
+                    else {
+                        Icon(Icons.Default.AutoAwesome, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Generate with RIKSDO", fontWeight = FontWeight.Bold)
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -109,34 +180,56 @@ private fun StudioScreen() {
                         Text(result, color = Color.White, fontSize = 13.sp)
                     }
                 }
+                if (videoPath != null) {
+                    Spacer(Modifier.height(14.dp))
+                    AndroidView(
+                        factory = { vc -> VideoView(vc).apply {
+                            tag = videoPath
+                            setVideoURI(Uri.fromFile(File(videoPath!!)))
+                            setOnPreparedListener { it.isLooping = true; start() }
+                        } },
+                        update = { view ->
+                            if (view.tag != videoPath) {
+                                view.tag = videoPath
+                                view.setVideoURI(Uri.fromFile(File(videoPath!!)))
+                                view.setOnPreparedListener { it.isLooping = true; it.start() }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(220.dp)
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
-                Text("Backend: ${BuildConfig.API_BASE_URL}", color = Muted, fontSize = 10.sp)
-                Text("Model inference remains disabled until a verified model runtime is connected.", color = Muted, fontSize = 10.sp)
+                Text("Backend: " + BuildConfig.API_BASE_URL, color = Muted, fontSize = 10.sp)
+                Text("A trained RIKSDO checkpoint must be mounted on the inference server.", color = Muted, fontSize = 10.sp)
             }
         }
     }
 }
-
-private fun json(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
 
 private suspend fun postJson(endpoint: String, body: String): String = withContext(Dispatchers.IO) {
     val connection = URL(endpoint).openConnection() as HttpURLConnection
     try {
         connection.requestMethod = "POST"
         connection.connectTimeout = 15000
-        connection.readTimeout = 30000
+        connection.readTimeout = 180000
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
         connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
         val response = stream?.bufferedReader()?.use { it.readText() } ?: "No response body"
-        "HTTP $code\n$response"
+        code.toString() + "\n" + response
     } finally { connection.disconnect() }
 }
 
 @Composable
-private fun ModeTile(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun ModeTile(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
     Surface(onClick = onClick, modifier = modifier.height(84.dp), shape = RoundedCornerShape(15.dp),
         color = if (selected) Accent.copy(alpha = .18f) else Panel,
         border = if (selected) BorderStroke(1.dp, Accent) else null) {
