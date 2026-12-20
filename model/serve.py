@@ -2,6 +2,9 @@
 import os
 import io
 import base64
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import imageio.v3 as iio
@@ -24,6 +27,11 @@ video_abar = None
 image_size = 64
 video_size = 64
 video_frames = 8
+
+# One CPU-heavy video job at a time keeps the free instance from being overloaded.
+video_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="riksdo-video")
+video_jobs = {}
+video_jobs_lock = threading.Lock()
 
 
 class ImageRequest(BaseModel):
@@ -138,8 +146,13 @@ def generate_image(req: ImageRequest):
 
 
 @app.post("/v1/videos/generations")
-@torch.inference_mode()
 def generate_video(req: VideoRequest):
+    # Backward-compatible synchronous endpoint; the Android app uses /jobs below.
+    return _generate_video_result(req)
+
+
+@torch.inference_mode()
+def _generate_video_result(req: VideoRequest):
     if video_model is None:
         raise HTTPException(
             503,
@@ -194,3 +207,63 @@ def generate_video(req: VideoRequest):
         "fps": req.fps,
         "duration_seconds": round(video_frames / req.fps, 2),
     }
+
+
+
+def _run_video_job(job_id: str, req: VideoRequest):
+    with video_jobs_lock:
+        video_jobs[job_id]["status"] = "running"
+    try:
+        result = _generate_video_result(req)
+        with video_jobs_lock:
+            video_jobs[job_id]["result"] = result
+            video_jobs[job_id]["status"] = "completed"
+    except Exception as exc:
+        with video_jobs_lock:
+            video_jobs[job_id]["error"] = str(exc)[:500]
+            video_jobs[job_id]["status"] = "failed"
+
+
+@app.post("/v1/videos/jobs", status_code=202)
+def submit_video_job(req: VideoRequest):
+    if video_model is None:
+        raise HTTPException(
+            503,
+            "RIKSDO video checkpoint is not trained or mounted. Train model/train_video.py first.",
+        )
+    with video_jobs_lock:
+        active = sum(1 for job in video_jobs.values()
+                     if job["status"] in ("queued", "running"))
+        if active >= 2:
+            raise HTTPException(429, "RIKSDO is busy. Wait for the current video job to finish.")
+        job_id = uuid.uuid4().hex
+        video_jobs[job_id] = {"status": "queued", "result": None, "error": None}
+    try:
+        video_executor.submit(_run_video_job, job_id, req)
+    except Exception:
+        with video_jobs_lock:
+            video_jobs.pop(job_id, None)
+        raise HTTPException(503, "Could not queue the video generation job.")
+    return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/v1/videos/jobs/{job_id}")
+def get_video_job(job_id: str):
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Video job was not found. It may have expired after a service restart.")
+        return {"job_id": job_id, "status": job["status"], "error": job["error"]}
+
+
+@app.get("/v1/videos/jobs/{job_id}/result")
+def get_video_job_result(job_id: str):
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Video job was not found. It may have expired after a service restart.")
+        if job["status"] == "failed":
+            raise HTTPException(500, job["error"] or "Video generation failed.")
+        if job["status"] != "completed" or job["result"] is None:
+            raise HTTPException(409, "Video generation is not complete yet.")
+        return job["result"]
