@@ -4,6 +4,7 @@ import torch
 from riksdo_model import RiksdoDiffusion, encode_prompt, cosine_schedule
 from video_model import RiksdoVideoDiffusion
 from video_sampling import sample_video
+from audit_video_dataset import motion_score
 
 
 def main():
@@ -34,6 +35,12 @@ def main():
     assert sampled.shape == (1, 3, 2, 32, 32), sampled.shape
     assert torch.equal(sampled[:, :, :1], source), "Sampler changed the source frame"
     assert torch.isfinite(sampled).all(), "Video sampler returned non-finite values"
+
+    # Dataset audit should distinguish a still clip from visible frame changes.
+    still = torch.zeros(3, 16, 16).numpy()
+    changed = torch.full((3, 16, 16), 255.0).numpy()
+    assert motion_score([still, still]) == 0.0
+    assert motion_score([still, changed]) > 0.0
 
     schedule = cosine_schedule(100, "cpu")
     assert schedule.shape == (100,)
