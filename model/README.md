@@ -37,6 +37,14 @@ python validate_dataset.py --data data --min-images 1
 python validate_dataset.py --data data --min-images 1 --min-videos 1
 ```
 
+Audit video clips before training:
+
+```bash
+python audit_video_dataset.py --data data --min-videos 5 --min-motion 0.5
+```
+
+The audit checks readable frames, exact duplicate files, matching nonempty captions, resolution, and a rough adjacent-frame pixel-difference score. A low score can flag still-image clips, but a high score does not prove realistic motion or good training value. Review each clip and caption yourself.
+
 The validator checks readable files and reports missing captions. Training now refuses to start if any image caption is missing or empty.
 
 ## Train the image model from scratch
