@@ -37,8 +37,22 @@ public class GenerationController {
 
   @PostMapping("/generations/videos")
   public ResponseEntity<?> video(@Valid @RequestBody VideoRequest request) {
-    return forward("/v1/videos/generations", Map.of(
-      "prompt",request.prompt(),"image_base64",request.imageBase64(),"steps",30,"fps",8));
+    return forward("/v1/videos/jobs", Map.of(
+      "prompt",request.prompt(),"image_base64",request.imageBase64(),"steps",12,"fps",8));
+  }
+
+  @GetMapping("/generations/videos/{jobId}")
+  public ResponseEntity<?> videoStatus(@PathVariable String jobId) {
+    if (!jobId.matches("[a-f0-9]{32}")) return ResponseEntity.badRequest().body(Map.of(
+      "status","INVALID_JOB_ID","message","The video job ID is invalid."));
+    return forwardGet("/v1/videos/jobs/" + jobId);
+  }
+
+  @GetMapping("/generations/videos/{jobId}/result")
+  public ResponseEntity<?> videoResult(@PathVariable String jobId) {
+    if (!jobId.matches("[a-f0-9]{32}")) return ResponseEntity.badRequest().body(Map.of(
+      "status","INVALID_JOB_ID","message","The video job ID is invalid."));
+    return forwardGet("/v1/videos/jobs/" + jobId + "/result");
   }
 
   private String safeRatio(String ratio) { return ratio == null ? "16:9" : ratio; }
@@ -56,4 +70,18 @@ public class GenerationController {
         "status","INFERENCE_UNREACHABLE","message","The configured model runtime could not be reached."));
     }
   }
+  private ResponseEntity<?> forwardGet(String path) {
+    if (inferenceBaseUrl.isBlank()) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
+      "status","MODEL_NOT_CONFIGURED","message","The Riksdo inference runtime is not connected."));
+    try {
+      var response = RestClient.create(inferenceBaseUrl).get().uri(path).retrieve().toEntity(String.class);
+      return ResponseEntity.status(response.getStatusCode()).body(response.getBody());
+    } catch (RestClientResponseException e) {
+      return ResponseEntity.status(e.getStatusCode()).body(e.getResponseBodyAsString());
+    } catch (RestClientException e) {
+      return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
+        "status","INFERENCE_UNREACHABLE","message","The configured model runtime could not be reached."));
+    }
+  }
+
 }
