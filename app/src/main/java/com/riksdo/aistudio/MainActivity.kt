@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -137,10 +138,53 @@ private fun StudioScreen() {
                                 val response = postJson(endpoint, payloadObject.toString())
                                 val split = response.indexOf('\n')
                                 val status = response.substring(0, split).trim().toIntOrNull() ?: 0
-                                val body = if (split >= 0) response.substring(split + 1) else response
+                                var body = if (split >= 0) response.substring(split + 1) else response
                                 if (status !in 200..299) {
                                     "RIKSDO request failed (HTTP " + status + "): " + body
                                 } else if (isVideo) {
+                                    val jobId = JSONObject(body).getString("job_id")
+                                    var jobStatus = "queued"
+                                    var completed = false
+                                    for (attempt in 0 until 240) {
+                                        delay(3000)
+                                        val statusResponse = getJson(
+                                            BuildConfig.API_BASE_URL.trimEnd('/') +
+                                                "/api/v1/generations/videos/" + jobId
+                                        )
+                                        val statusSplit = statusResponse.indexOf('\n')
+                                        val statusCode = statusResponse.substring(0, statusSplit).trim().toIntOrNull() ?: 0
+                                        val statusBody = if (statusSplit >= 0) statusResponse.substring(statusSplit + 1) else statusResponse
+                                        if (statusCode !in 200..299) {
+                                            throw IllegalStateException("Video status check failed (HTTP " + statusCode + "): " + statusBody)
+                                        }
+                                        jobStatus = JSONObject(statusBody).getString("status")
+                                        result = when (jobStatus) {
+                                            "queued" -> "Video job queued. Waiting for RIKSDO…"
+                                            "running" -> "RIKSDO is generating your video. This can take several minutes…"
+                                            "completed" -> "Video generated. Preparing your download…"
+                                            else -> "Video job status: " + jobStatus
+                                        }
+                                        if (jobStatus == "completed") {
+                                            completed = true
+                                            break
+                                        }
+                                        if (jobStatus == "failed") {
+                                            throw IllegalStateException(JSONObject(statusBody).optString("error", "Video generation failed"))
+                                        }
+                                    }
+                                    if (!completed) {
+                                        throw IllegalStateException("Video generation is still running. Try checking again later.")
+                                    }
+                                    val resultResponse = getJson(
+                                        BuildConfig.API_BASE_URL.trimEnd('/') +
+                                            "/api/v1/generations/videos/" + jobId + "/result"
+                                    )
+                                    val resultSplit = resultResponse.indexOf('\n')
+                                    val resultCode = resultResponse.substring(0, resultSplit).trim().toIntOrNull() ?: 0
+                                    body = if (resultSplit >= 0) resultResponse.substring(resultSplit + 1) else resultResponse
+                                    if (resultCode !in 200..299) {
+                                        throw IllegalStateException("Video download failed (HTTP " + resultCode + "): " + body)
+                                    }
                                     val encoded = JSONObject(body).getString("video_base64")
                                     val videoBytes = Base64.decode(encoded, Base64.DEFAULT)
                                     val file = File(context.cacheDir, "riksdo-" + System.currentTimeMillis() + ".mp4")
@@ -300,6 +344,20 @@ private suspend fun postJson(endpoint: String, body: String): String = withConte
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
         connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val response = stream?.bufferedReader()?.use { it.readText() } ?: "No response body"
+        code.toString() + "\n" + response
+    } finally { connection.disconnect() }
+}
+
+ 
+private suspend fun getJson(endpoint: String): String = withContext(Dispatchers.IO) {
+    val connection = URL(endpoint).openConnection() as HttpURLConnection
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 15000
+        connection.readTimeout = 30000
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
         val response = stream?.bufferedReader()?.use { it.readText() } ?: "No response body"
