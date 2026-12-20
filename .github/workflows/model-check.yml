@@ -23,7 +23,7 @@ jobs:
       - name: Install CPU test runtime
         run: python -m pip install --upgrade pip torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile model sources
-        run: python -m py_compile model/riksdo_model.py model/train.py model/video_model.py model/train_video.py model/serve.py model/validate_dataset.py model/build_prompt_manifest.py model/smoke_test.py
+        run: python -m py_compile model/riksdo_model.py model/train.py model/evaluate.py model/video_model.py model/train_video.py model/serve.py model/validate_dataset.py model/build_prompt_manifest.py model/smoke_test.py
       - name: Run image and video model smoke tests
         working-directory: model
         run: python smoke_test.py
