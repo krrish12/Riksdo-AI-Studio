@@ -198,7 +198,7 @@ private fun StudioScreen() {
                     else {
                         Icon(Icons.Default.AutoAwesome, null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (mode == "Image to Video") "Generate Video & Download" else "Generate with RIKSDO", fontWeight = FontWeight.Bold)
+                        Text(if (mode == "Image to Video") "Convert to Video & Download" else "Generate with RIKSDO", fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
