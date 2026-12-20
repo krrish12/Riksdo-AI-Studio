@@ -56,6 +56,16 @@ python evaluate.py --checkpoint checkpoints/riksdo-image.pt --out evaluation/pro
 
 The evaluator generates a repeatable grid from four held-out-style cinematic prompts and writes a JSON sidecar containing prompts, seeds, checkpoint epoch, and validation loss. Inspect the image visually; training loss alone does not prove quality. The evaluator exits clearly if the checkpoint is missing.
 
+## Create synthetic motion clips for pipeline testing
+
+If you currently have still images but no video footage, you can create simple pan/zoom MP4 clips:
+
+```bash
+python make_motion_clips.py --data data --frames 8 --size 64 --fps 8 --motion push-in
+```
+
+This writes clips under `data/videos/` and matching captions under `data/captions/`. These clips contain only synthetic camera movement over still images. They are useful for checking video loading and training code, but they do not teach realistic object motion, actions, or cinematic movement. Do not use them as the sole dataset for a meaningful video model.
+
 ## Train the temporal video model from scratch
 
 ```bash
