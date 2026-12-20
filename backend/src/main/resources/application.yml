@@ -1,0 +1,12 @@
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: always
+studio:
+  inference:
+    enabled: ${STUDIO_INFERENCE_ENABLED:false}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
