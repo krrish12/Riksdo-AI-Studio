@@ -7,7 +7,7 @@ RIKSDO is a from-scratch research project. Image and temporal-video networks sta
 - `riksdo_model.py`: byte-level text-conditioned image diffusion denoiser.
 - `train.py`: image/caption training loop from random initialization with held-out validation.
 - `evaluate.py`: reproducible prompt-grid evaluation for a trained image checkpoint.
-- `video_model.py`: spatial-temporal 3D-convolution diffusion denoiser conditioned on a source frame and caption.
+- `video_model.py`: spatial-temporal 3D-convolution diffusion denoiser conditioned on a source frame and caption.\n- `video_sampling.py`: shared sampler that clamps the conditioning frame through reverse diffusion and restores it exactly as output frame zero.
 - `train_video.py`: temporal model training from video/caption pairs.
 - `serve.py`: checkpoint-backed image and image-to-video inference API.
 
@@ -86,7 +86,7 @@ python evaluate_video.py \
   --out evaluation/scene-001.mp4 --steps 50 --fps 8 --seed 1234
 ```
 
-The evaluator writes an MP4 and a JSON sidecar with the checkpoint, conditioning image, motion prompt, seed, and sampling settings. It refuses to run without a trained checkpoint or a valid source image. Inspect the clip for temporal consistency, subject stability, and flicker; a successful export is not proof of cinematic quality.
+The evaluator writes an MP4 and a JSON sidecar with the checkpoint, conditioning image, motion prompt, seed, and sampling settings. It refuses to run without a trained checkpoint or a valid source image. The shared sampler preserves the conditioning image exactly as frame zero. This does not guarantee that the subject remains consistent in later frames. Inspect the clip for temporal consistency, subject stability, and flicker; a successful export is not proof of cinematic quality.
 
 ## Run the inference API
 
