@@ -72,7 +72,7 @@ This writes clips under `data/videos/` and matching captions under `data/caption
 python train_video.py --data data --epochs 10 --batch-size 1 --size 64 --frames 8
 ```
 
-The first frame conditions the generated clip. The model learns temporal denoising from paired video/caption examples. The starter configuration is not yet a cinematic video generator.
+The first frame conditions the generated clip and is excluded from the denoising loss; the model learns to denoise subsequent frames from paired video/caption examples. The starter configuration is not yet a cinematic video generator.
 
 ## Evaluate a trained image-to-video checkpoint
 
@@ -86,7 +86,7 @@ python evaluate_video.py \
   --out evaluation/scene-001.mp4 --steps 50 --fps 8 --seed 1234
 ```
 
-The evaluator writes an MP4 and a JSON sidecar with the checkpoint, conditioning image, motion prompt, seed, and sampling settings. It refuses to run without a trained checkpoint or a valid source image. The shared sampler preserves the conditioning image exactly as frame zero. This does not guarantee that the subject remains consistent in later frames. Inspect the clip for temporal consistency, subject stability, and flicker; a successful export is not proof of cinematic quality.
+The evaluator writes an MP4 and a JSON sidecar with the checkpoint, conditioning image, motion prompt, seed, and sampling settings. It refuses to run without a trained checkpoint or a valid source image. The shared sampler keeps the clean conditioning image fixed during sampling and preserves it exactly as frame zero. This does not guarantee that the subject remains consistent in later frames. Inspect the clip for temporal consistency, subject stability, and flicker; a successful export is not proof of cinematic quality.
 
 ## Run the inference API
 
