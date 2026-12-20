@@ -20,4 +20,4 @@ jobs:
         with:
           python-version: '3.11'
       - name: Compile model sources
-        run: python -m py_compile model/riksdo_model.py model/train.py model/video_model.py model/train_video.py model/serve.py
+        run: python -m py_compile model/riksdo_model.py model/train.py model/video_model.py model/train_video.py model/serve.py model/validate_dataset.py
