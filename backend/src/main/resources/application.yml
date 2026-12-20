@@ -4,7 +4,7 @@ server:
     include-message: always
 studio:
   inference:
-    enabled: ${STUDIO_INFERENCE_ENABLED:false}
+    base-url: ${STUDIO_INFERENCE_BASE_URL:}
 management:
   endpoints:
     web:
