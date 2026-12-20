@@ -76,8 +76,10 @@ def diffusion_loss(model, clips, tokens, device, alpha_bar):
     noise = torch.randn_like(clips)
     alpha = alpha_bar[timestep].view(batch, 1, 1, 1, 1)
     noisy = alpha.sqrt() * clips + (1 - alpha).sqrt() * noise
+    # Frame zero is known conditioning, never a denoising target.
+    noisy[:, :, :1] = clips[:, :, :1]
     prediction = model(noisy, timestep, tokens, clips[:, :, :1])
-    return F.mse_loss(prediction, noise)
+    return F.mse_loss(prediction[:, :, 1:], noise[:, :, 1:])
 
 
 def evaluate(model, loader, device, alpha_bar):
