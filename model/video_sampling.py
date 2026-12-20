@@ -21,9 +21,6 @@ def sample_video(model, alpha_bar, tokens, source_frame, frames, steps, seed, de
         (batch, channels, frames, height, width),
         generator=generator, device=device,
     )
-    source_noise = torch.randn(
-        source_frame.shape, generator=generator, device=device
-    )
     schedule = torch.linspace(
         model.max_steps - 1, 0, steps, device=device
     ).long()
@@ -31,11 +28,8 @@ def sample_video(model, alpha_bar, tokens, source_frame, frames, steps, seed, de
     for index, value in enumerate(schedule):
         timestep = int(value.item())
         alpha = alpha_bar[timestep]
-        # Keep the known first frame on the same forward-noise trajectory.
-        clip[:, :, :1] = (
-            alpha.sqrt() * source_frame
-            + (1 - alpha).sqrt() * source_noise
-        )
+        # Frame zero is clean conditioning in both training and inference.
+        clip[:, :, :1] = source_frame
         timestep_tensor = torch.full(
             (batch,), timestep, dtype=torch.long, device=device
         )
