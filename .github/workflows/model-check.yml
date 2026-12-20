@@ -25,10 +25,15 @@ jobs:
           python -m pip install --upgrade pip torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install numpy pillow imageio
       - name: Compile model sources
-        run: python -m py_compile model/riksdo_model.py model/train.py model/evaluate.py model/evaluate_video.py model/video_model.py model/video_sampling.py model/train_video.py model/serve.py model/validate_dataset.py model/audit_video_dataset.py model/build_prompt_manifest.py model/make_motion_clips.py model/smoke_test.py
+        run: python -m py_compile model/riksdo_model.py model/train.py model/evaluate.py model/evaluate_video.py model/video_model.py model/video_sampling.py model/train_video.py model/serve.py model/validate_dataset.py model/audit_video_dataset.py model/build_prompt_manifest.py model/make_motion_clips.py model/generate_synthetic_dataset.py model/smoke_test.py
       - name: Run image and video model smoke tests
         working-directory: model
         run: python smoke_test.py
+      - name: Exercise local synthetic dataset generator
+        run: |
+          python model/generate_synthetic_dataset.py --out /tmp/riksdo-synthetic --scenes 2 --variants 1 --frames 4 --size 64 --fps 4
+          python model/validate_dataset.py --data /tmp/riksdo-synthetic --min-images 1
+          python model/validate_dataset.py --data /tmp/riksdo-synthetic --min-images 1 --min-videos 1
       - name: Validate prompt manifest generation
         run: |
           python model/build_prompt_manifest.py --out /tmp/riksdo-scenes.jsonl
