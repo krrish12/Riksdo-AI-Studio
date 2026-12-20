@@ -64,6 +64,20 @@ python train_video.py --data data --epochs 10 --batch-size 1 --size 64 --frames 
 
 The first frame conditions the generated clip. The model learns temporal denoising from paired video/caption examples. The starter configuration is not yet a cinematic video generator.
 
+## Evaluate a trained image-to-video checkpoint
+
+After training the temporal model and confirming that the checkpoint exists, run:
+
+```bash
+python evaluate_video.py \
+  --checkpoint checkpoints/riksdo-video.pt \
+  --image data/images/scene_001.jpg \
+  --prompt "gentle camera push-in as the trees sway in the breeze" \
+  --out evaluation/scene-001.mp4 --steps 50 --fps 8 --seed 1234
+```
+
+The evaluator writes an MP4 and a JSON sidecar with the checkpoint, conditioning image, motion prompt, seed, and sampling settings. It refuses to run without a trained checkpoint or a valid source image. Inspect the clip for temporal consistency, subject stability, and flicker; a successful export is not proof of cinematic quality.
+
 ## Run the inference API
 
 ```bash
