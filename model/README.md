@@ -1,16 +1,16 @@
 # RIKSDO model research runtime
 
-RIKSDO is being developed as a from-scratch research project. Its image and temporal-video networks are initialized randomly; this repository does not download pretrained weights, use Hugging Face, or call a hosted image-generation API.
+RIKSDO is a from-scratch research project. Image and temporal-video networks start with random weights. The project does not download pretrained weights, use Hugging Face, or call hosted image/video generation APIs.
 
 ## Model components
 
 - `riksdo_model.py`: byte-level text-conditioned image diffusion denoiser.
 - `train.py`: image/caption training loop from random initialization.
-- `video_model.py`: spatial-temporal 3D-convolution diffusion denoiser, conditioned on a clip's first frame and its caption.
-- `train_video.py`: trains the temporal model from video/caption pairs.
-- `serve.py`: image inference API. It refuses generation until an image checkpoint is trained and mounted. Video inference remains disabled until a trained temporal checkpoint and validated sampler are integrated.
+- `video_model.py`: spatial-temporal 3D-convolution diffusion denoiser conditioned on a source frame and caption.
+- `train_video.py`: temporal model training from video/caption pairs.
+- `serve.py`: checkpoint-backed image and image-to-video inference API.
 
-These are original starter architectures, not production-quality cinematic models. The image starter targets 64x64 research images. The video starter targets short low-resolution clips. Quality depends on dataset scale, caption quality, compute, and evaluation.
+These are original starter architectures, not production-quality cinematic models. The image and video starters target 64x64 research output and short clips. Quality depends on dataset scale, caption quality, compute, architecture improvements, and evaluation.
 
 ## Dataset rules and layout
 
@@ -27,7 +27,7 @@ data/
     motion_001.txt
 ```
 
-Image captions should describe the scene, subjects, composition, lighting, and style. Video captions should additionally describe visible motion and camera movement. Avoid private or sensitive footage.
+Image captions should describe scene, subjects, composition, lighting, and style. Video captions should additionally describe visible motion and camera movement. Avoid private or sensitive footage.
 
 ## Train the image model from scratch
 
@@ -36,7 +36,7 @@ pip install -r requirements.txt
 python train.py --data data --epochs 10 --batch-size 8 --size 64
 ```
 
-The initial weights are random. Checkpoints are saved to `checkpoints/riksdo-image.pt`.
+Initial weights are random. Checkpoints are saved to `checkpoints/riksdo-image.pt`.
 
 ## Train the temporal video model from scratch
 
@@ -44,21 +44,24 @@ The initial weights are random. Checkpoints are saved to `checkpoints/riksdo-ima
 python train_video.py --data data --epochs 10 --batch-size 1 --size 64 --frames 8
 ```
 
-The first frame is supplied as a conditioning signal; the network learns temporal denoising over the sampled clip. The starter configuration is deliberately small and is not a cinematic video generator.
+The first frame conditions the generated clip. The model learns temporal denoising from paired video/caption examples. The starter configuration is not yet a cinematic video generator.
 
-## Run image inference API
+## Run the inference API
 
 ```bash
-RIKSDO_CHECKPOINT=checkpoints/riksdo-image.pt uvicorn serve:app --host 0.0.0.0 --port 8000
+RIKSDO_CHECKPOINT=checkpoints/riksdo-image.pt \
+RIKSDO_VIDEO_CHECKPOINT=checkpoints/riksdo-video.pt \
+uvicorn serve:app --host 0.0.0.0 --port 8000
 ```
 
-- `GET /health`
-- `POST /v1/images/generations` with JSON `{"prompt":"a red bicycle in a quiet garden","steps":50,"seed":42}`
+- `GET /health` reports whether each checkpoint is loaded.
+- `POST /v1/images/generations` accepts `{"prompt":"a red bicycle in a quiet garden","steps":50,"seed":42}`.
+- `POST /v1/videos/generations` accepts `{"prompt":"the subject slowly turns toward the camera","image_base64":"...","steps":50,"fps":8,"seed":42}`. The image must be base64-encoded PNG or JPEG data (a data-URL prefix is also accepted).
 
-The response contains `image_base64`. If no trained image checkpoint exists, generation returns HTTP 503. Video generation returns HTTP 501 until temporal checkpoint loading, safe image conditioning, and video encoding are implemented and tested.
+Image responses contain `image_base64`; video responses contain `video_base64` for an MP4. If the relevant trained checkpoint is absent, the API returns HTTP 503 rather than fabricating output. Video encoding requires the FFmpeg support installed by `imageio[ffmpeg]`.
 
 ## Compute and roadmap
 
-CPU is suitable for code checks and tiny experiments only. Training beyond toy experiments requires GPU memory, time, and a carefully curated, licensed dataset. A normal free CPU web-service instance is not suitable for high-quality image or video training/inference.
+CPU is suitable for code checks and tiny experiments only. Training beyond toy experiments requires GPU memory, time, and a curated, licensed dataset. A free CPU web-service instance is not suitable for high-quality image or video training/inference.
 
-Next steps: validate dataset ingestion, train small checkpoints on a permitted dataset, add sample grids and held-out validation, improve prompt conditioning and resolution, then implement and evaluate the temporal inference sampler before enabling video generation. No model should be described as trained until an actual checkpoint and evaluation results exist.
+Next steps: validate the dataset, train small checkpoints on a permitted dataset, add sample grids and held-out validation, improve text conditioning and resolution, and evaluate temporal consistency. Do not describe a model as trained until a checkpoint and evaluation results exist.
