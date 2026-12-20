@@ -64,6 +64,20 @@ python evaluate.py --checkpoint checkpoints/riksdo-image.pt --out evaluation/pro
 
 The evaluator generates a repeatable grid from four held-out-style cinematic prompts and writes a JSON sidecar containing prompts, seeds, checkpoint epoch, and validation loss. Inspect the image visually; training loss alone does not prove quality. The evaluator exits clearly if the checkpoint is missing.
 
+## Generate an original synthetic starter dataset without pretrained models
+
+Generate stylized scene images, animated MP4 clips, captions, and manifests locally:
+
+```bash
+pip install -r requirements.txt
+python generate_synthetic_dataset.py --out data --scenes 8 --variants 4 --frames 8 --size 128 --fps 8
+python validate_dataset.py --data data --min-images 1
+python validate_dataset.py --data data --min-images 1 --min-videos 1
+python audit_video_dataset.py --data data --min-videos 5 --min-motion 0.5
+```
+
+This creates 32 images and 32 matching clips by default. It uses a deterministic Pillow renderer and does not download weights or call external generation APIs. The scenes are stylized illustrations with simple animated elements; they are not photorealistic AI imagery. Treat this as pipeline-bootstrap data only. It is not sufficient to train a production-quality image/video generator, particularly for realistic human movement.
+
 ## Create synthetic motion clips for pipeline testing
 
 If you currently have still images but no video footage, you can create simple pan/zoom MP4 clips:
