@@ -5,7 +5,8 @@ RIKSDO is a from-scratch research project. Image and temporal-video networks sta
 ## Model components
 
 - `riksdo_model.py`: byte-level text-conditioned image diffusion denoiser.
-- `train.py`: image/caption training loop from random initialization.
+- `train.py`: image/caption training loop from random initialization with held-out validation.
+- `evaluate.py`: reproducible prompt-grid evaluation for a trained image checkpoint.
 - `video_model.py`: spatial-temporal 3D-convolution diffusion denoiser conditioned on a source frame and caption.
 - `train_video.py`: temporal model training from video/caption pairs.
 - `serve.py`: checkpoint-backed image and image-to-video inference API.
@@ -29,14 +30,31 @@ data/
 
 Image captions should describe scene, subjects, composition, lighting, and style. Video captions should additionally describe visible motion and camera movement. Avoid private or sensitive footage.
 
+Validate the dataset before training:
+
+```bash
+python validate_dataset.py --data data --min-images 1
+python validate_dataset.py --data data --min-images 1 --min-videos 1
+```
+
+The validator checks readable files and reports missing captions. Training now refuses to start if any image caption is missing or empty.
+
 ## Train the image model from scratch
 
 ```bash
 pip install -r requirements.txt
-python train.py --data data --epochs 10 --batch-size 8 --size 64
+python train.py --data data --epochs 10 --batch-size 8 --size 64 --val-fraction 0.1
 ```
 
-Initial weights are random. Checkpoints are saved to `checkpoints/riksdo-image.pt`.
+Initial weights are random. Checkpoints are saved to `checkpoints/riksdo-image.pt`. For fewer than five images, the script warns and disables the validation split; such a run is only a pipeline test, not evidence of useful model quality.
+
+## Evaluate a trained image checkpoint
+
+```bash
+python evaluate.py --checkpoint checkpoints/riksdo-image.pt --out evaluation/prompt-grid.png --steps 50 --seed 1234
+```
+
+The evaluator generates a repeatable grid from four held-out-style cinematic prompts and writes a JSON sidecar containing prompts, seeds, checkpoint epoch, and validation loss. Inspect the image visually; training loss alone does not prove quality. The evaluator exits clearly if the checkpoint is missing.
 
 ## Train the temporal video model from scratch
 
@@ -64,4 +82,4 @@ Image responses contain `image_base64`; video responses contain `video_base64` f
 
 CPU is suitable for code checks and tiny experiments only. Training beyond toy experiments requires GPU memory, time, and a curated, licensed dataset. A free CPU web-service instance is not suitable for high-quality image or video training/inference.
 
-Next steps: validate the dataset, train small checkpoints on a permitted dataset, add sample grids and held-out validation, improve text conditioning and resolution, and evaluate temporal consistency. Do not describe a model as trained until a checkpoint and evaluation results exist.
+Next steps: curate and validate a sufficiently large dataset, train small checkpoints, inspect held-out prompt grids, improve text conditioning and resolution, and evaluate temporal consistency. Do not describe a model as trained until a checkpoint and evaluation results exist.
