@@ -14,6 +14,7 @@ import torch
 
 from riksdo_model import encode_prompt, cosine_schedule
 from video_model import RiksdoVideoDiffusion
+from video_sampling import sample_video
 
 
 @torch.inference_mode()
@@ -30,37 +31,15 @@ def sample(model, alpha_bar, prompt, source_image, size, frames, steps, seed, de
         torch.from_numpy(source_array).permute(2, 0, 1)
         .unsqueeze(0).unsqueeze(2).to(device)
     )
-
-    generator = torch.Generator(device=device).manual_seed(seed)
-    clip = torch.randn(
-        (1, 3, frames, size, size), generator=generator, device=device
-    )
     tokens = encode_prompt(prompt).unsqueeze(0).to(device)
-    schedule = torch.linspace(model.max_steps - 1, 0, steps, device=device).long()
-
-    for index, value in enumerate(schedule):
-        timestep = int(value.item())
-        t = torch.tensor([timestep], device=device)
-        predicted_noise = model(clip, t, tokens, source_tensor)
-        alpha = alpha_bar[timestep]
-        clean = (
-            (clip - torch.sqrt(1 - alpha) * predicted_noise) / torch.sqrt(alpha)
-        ).clamp(-1, 1)
-        if index + 1 < len(schedule):
-            previous = int(schedule[index + 1].item())
-            previous_alpha = alpha_bar[previous]
-            clip = (
-                torch.sqrt(previous_alpha) * clean
-                + torch.sqrt(1 - previous_alpha) * predicted_noise
-            )
-        else:
-            clip = clean
-
+    clip = sample_video(
+        model, alpha_bar, tokens, source_tensor,
+        frames, steps, seed, device,
+    )
     pixels = (
         (clip[0].permute(1, 2, 3, 0).cpu().numpy() + 1) * 127.5
     ).clip(0, 255).astype(np.uint8)
     return pixels
-
 
 def main():
     parser = argparse.ArgumentParser()
