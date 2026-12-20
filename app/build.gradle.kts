@@ -15,6 +15,11 @@ android {
         val apiBase = providers.gradleProperty("STUDIO_API_BASE_URL").orElse("https://YOUR-BACKEND.onrender.com").get()
         buildConfigField("String", "API_BASE_URL", "\"$apiBase\"")
     }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
 }
 dependencies {
