@@ -42,6 +42,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.UnknownHostException
 
 private val Ink = Color(0xFF0B1020)
 private val Panel = Color(0xFF151D32)
@@ -335,34 +336,56 @@ private fun StudioScreen() {
     }
 }
 
-private suspend fun postJson(endpoint: String, body: String): String = withContext(Dispatchers.IO) {
-    val connection = URL(endpoint).openConnection() as HttpURLConnection
-    try {
-        connection.requestMethod = "POST"
-        connection.connectTimeout = 15000
-        connection.readTimeout = 180000
-        connection.doOutput = true
-        connection.setRequestProperty("Content-Type", "application/json")
-        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val response = stream?.bufferedReader()?.use { it.readText() } ?: "No response body"
-        code.toString() + "\n" + response
-    } finally { connection.disconnect() }
+private suspend fun postJson(endpoint: String, body: String): String {
+    var dnsError: UnknownHostException? = null
+    // Only retry DNS lookup failures; retrying a POST after sending it could duplicate jobs.
+    for (attempt in 0 until 3) {
+        try {
+            return withContext(Dispatchers.IO) {
+                val connection = URL(endpoint).openConnection() as HttpURLConnection
+                try {
+                    connection.requestMethod = "POST"
+                    connection.connectTimeout = 20000
+                    connection.readTimeout = 180000
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json")
+                    connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                    val code = connection.responseCode
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    val response = stream?.bufferedReader()?.use { it.readText() } ?: "No response body"
+                    code.toString() + "\n" + response
+                } finally { connection.disconnect() }
+            }
+        } catch (e: UnknownHostException) {
+            dnsError = e
+            if (attempt < 2) delay(1000L * (attempt + 1))
+        }
+    }
+    throw IllegalStateException("Cannot resolve the RIKSDO backend after 3 DNS attempts. Check Private DNS or your network, then retry.", dnsError)
 }
 
- 
-private suspend fun getJson(endpoint: String): String = withContext(Dispatchers.IO) {
-    val connection = URL(endpoint).openConnection() as HttpURLConnection
-    try {
-        connection.requestMethod = "GET"
-        connection.connectTimeout = 15000
-        connection.readTimeout = 30000
-        val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val response = stream?.bufferedReader()?.use { it.readText() } ?: "No response body"
-        code.toString() + "\n" + response
-    } finally { connection.disconnect() }
+private suspend fun getJson(endpoint: String): String {
+    var dnsError: UnknownHostException? = null
+    for (attempt in 0 until 4) {
+        try {
+            return withContext(Dispatchers.IO) {
+                val connection = URL(endpoint).openConnection() as HttpURLConnection
+                try {
+                    connection.requestMethod = "GET"
+                    connection.connectTimeout = 20000
+                    connection.readTimeout = 45000
+                    val code = connection.responseCode
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    val response = stream?.bufferedReader()?.use { it.readText() } ?: "No response body"
+                    code.toString() + "\n" + response
+                } finally { connection.disconnect() }
+            }
+        } catch (e: UnknownHostException) {
+            dnsError = e
+            if (attempt < 3) delay(1000L * (attempt + 1))
+        }
+    }
+    throw IllegalStateException("Cannot resolve the RIKSDO backend while checking the video job. The job may still be running; retry when your network is stable.", dnsError)
 }
 
 @Composable
