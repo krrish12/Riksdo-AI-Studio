@@ -39,6 +39,7 @@ fun VideoLibraryScreen() {
     var videos by remember { mutableStateOf<List<LibraryVideo>>(emptyList()) }
     var message by remember { mutableStateOf("Your RIKSDO videos saved in Movies/RIKSDO will appear here.") }
     var loading by remember { mutableStateOf(false) }
+    var refreshCounter by remember { mutableIntStateOf(0) }
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -128,7 +129,7 @@ fun VideoLibraryScreen() {
         }
     }
 
-    LaunchedEffect(hasPermission) {
+    LaunchedEffect(hasPermission, refreshCounter) {
         if (hasPermission) refreshVideos()
     }
 
@@ -148,7 +149,7 @@ fun VideoLibraryScreen() {
             Button(
                 onClick = {
                     if (hasPermission) {
-                        // Refresh is performed by the effect after the explicit reload key changes.
+                        refreshCounter++
                     } else {
                         val permission = if (Build.VERSION.SDK_INT >= 33) {
                             Manifest.permission.READ_MEDIA_VIDEO
@@ -163,7 +164,6 @@ fun VideoLibraryScreen() {
             OutlinedButton(
                 onClick = {
                     if (hasPermission) {
-                        // A changed refresh token below triggers a fresh MediaStore query.
                         refreshCounter++
                     }
                 },
