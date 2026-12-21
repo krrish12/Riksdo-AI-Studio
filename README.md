@@ -39,8 +39,8 @@ Content-Type: application/json
 ```
 
 The backend forwards this to the configured inference runtime at `POST /v1/videos/text/jobs` using `prompt`, `aspect_ratio`, and `duration_seconds`. The runtime must return a `job_id`. The app then polls:
-- `GET /v1/videos/text/jobs/{jobId}` for `queued`, `running`/ `processing`, `completed`, or `failed` status.
-- `GET /v1/videos/text/jobs/{jobId}/result` for a JSON response containing `video_base64` when complete.
+- `GET /v1/videos/jobs/{jobId}` for `queued`, `running`/ `processing`, `completed`, or `failed` status and the current pipeline stage.
+- `GET /v1/videos/jobs/{jobId}/result` for a JSON response containing `video_base64` when complete.
 
 The corresponding public backend routes are under `/api/v1/generations/text-to-video`.
 
