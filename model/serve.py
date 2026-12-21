@@ -43,6 +43,9 @@ video_size = 64
 video_frames = 8
 output_frames = int(os.getenv("RIKSDO_OUTPUT_FRAMES", "24"))
 output_size = int(os.getenv("RIKSDO_OUTPUT_SIZE", "256"))
+# CPU-only Render instances need a practical default; 12 steps matches the
+# previously exercised video-job setting while allowing server-side tuning.
+text_video_steps = max(5, min(50, int(os.getenv("RIKSDO_TEXT_VIDEO_STEPS", "12"))))
 
 # One CPU-heavy video job at a time keeps the free instance from being overloaded.
 video_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="riksdo-video")
@@ -129,6 +132,7 @@ def load_models():
     camera_motion_model = motion_models.get("camera")
     frame_smooth_model = motion_models.get("smooth")
     logger.info("Model startup complete device=%s image_loaded=%s video_loaded=%s flow_loaded=%s camera_loaded=%s smooth_loaded=%s video_size=%s video_frames=%s", device, image_model is not None, video_model is not None, motion_flow_model is not None, camera_motion_model is not None, frame_smooth_model is not None, video_size, video_frames)
+    logger.info("Text-to-video inference configuration video_steps=%s output_frames=%s output_size=%s", text_video_steps, output_frames, output_size)
 
 
 @app.get("/health")
@@ -419,15 +423,17 @@ def _run_text_video_job(job_id: str, req: TextToVideoRequest):
         # existing image-conditioned temporal video model.
         with video_jobs_lock:
             video_jobs[job_id]["stage"] = "video_generation"
+        logger.info("Text-to-video temporal generation started job_id=%s steps=%s", job_id, text_video_steps)
         video_request = VideoRequest(
             prompt=req.prompt,
             image_base64=image_base64,
-            steps=50,
+            steps=text_video_steps,
             fps=8,
             seed=42,
             aspect_ratio=req.aspect_ratio,
         )
         result = _generate_video_result(video_request, duration_seconds=req.duration_seconds)
+        logger.info("Text-to-video temporal generation finished job_id=%s frames=%s size=%sx%s", job_id, result.get("frames"), result.get("width"), result.get("height"))
         result["pipeline"] = ["RIKSDO-text-to-image", "RIKSDO-image-conditioned-video"]
         with video_jobs_lock:
             video_jobs[job_id]["result"] = result
