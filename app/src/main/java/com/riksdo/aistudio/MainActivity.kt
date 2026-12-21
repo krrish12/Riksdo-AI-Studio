@@ -298,5 +298,6 @@ private fun RiksdoApp() {
         } else {
             TextToVideoScreen(initialPrompt = selectedTemplate)
         }
+      }
     }
 }
