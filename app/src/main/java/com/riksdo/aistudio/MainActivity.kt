@@ -291,7 +291,7 @@ private fun RiksdoApp() {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            listOf("Create", "Creator Hub", "Script Studio", "Trends", "Analytics", "Planner", "Drafts").forEach { tab ->
+            listOf("Create", "Creator Hub", "Script Studio", "Trends", "Analytics", "Planner", "Drafts", "Profile").forEach { tab ->
                 FilterChip(
                     selected = selectedTab == tab,
                     onClick = { selectedTab = tab },
@@ -318,6 +318,7 @@ private fun RiksdoApp() {
                 selectedTemplate = it
                 selectedTab = "Create"
             })
+            "Profile" -> CreatorProfileScreen()
             else -> TextToVideoScreen(initialPrompt = selectedTemplate)
         }
       }
