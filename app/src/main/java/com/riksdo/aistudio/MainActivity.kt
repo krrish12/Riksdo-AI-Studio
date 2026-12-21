@@ -11,6 +11,7 @@ import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -279,10 +280,10 @@ private fun RiksdoApp() {
     MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Accent)) {
       Column(Modifier.fillMaxSize().background(Ink)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            listOf("Create", "Creator Hub").forEach { tab ->
+            listOf("Create", "Creator Hub", "Script Studio").forEach { tab ->
                 FilterChip(
                     selected = selectedTab == tab,
                     onClick = { selectedTab = tab },
@@ -290,13 +291,16 @@ private fun RiksdoApp() {
                 )
             }
         }
-        if (selectedTab == "Creator Hub") {
-            CreatorHubScreen(onUseTemplate = {
+        when (selectedTab) {
+            "Creator Hub" -> CreatorHubScreen(onUseTemplate = {
                 selectedTemplate = it
                 selectedTab = "Create"
             })
-        } else {
-            TextToVideoScreen(initialPrompt = selectedTemplate)
+            "Script Studio" -> ScriptCaptionScreen(onUsePrompt = {
+                selectedTemplate = it
+                selectedTab = "Create"
+            })
+            else -> TextToVideoScreen(initialPrompt = selectedTemplate)
         }
       }
     }
