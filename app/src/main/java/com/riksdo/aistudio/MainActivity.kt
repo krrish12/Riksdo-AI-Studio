@@ -223,7 +223,10 @@ private fun TextToVideoScreen(initialPrompt: String = "") {
                             if (view.tag != path) {
                                 view.tag = path
                                 view.setVideoURI(Uri.fromFile(File(path)))
-                                view.setOnPreparedListener { player -> player.isLooping = true; start() }
+                                view.setOnPreparedListener { player ->
+                                    player.isLooping = true
+                                    view.start()
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().height(230.dp)
@@ -233,7 +236,6 @@ private fun TextToVideoScreen(initialPrompt: String = "") {
                 Text("Backend: ${BuildConfig.API_BASE_URL}", color = Muted, fontSize = 10.sp)
             }
         }
-      }
     }
 }
 
