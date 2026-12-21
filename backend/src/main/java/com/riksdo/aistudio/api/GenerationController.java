@@ -25,7 +25,7 @@ public class GenerationController {
   public record ImageRequest(@NotBlank @Size(max=2000) String prompt,
       @Pattern(regexp="16:9|9:16|1:1") String aspectRatio) {}
   public record VideoRequest(@NotBlank @Size(max=2000) String prompt,
-      @NotBlank @Size(max=12000000) String imageBase64) {}
+      @NotBlank @Size(max=12000000) String imageBase64, @Pattern(regexp="16:9|9:16|1:1") String aspectRatio) {}
 
   @GetMapping("/health")
   public Map<String,Object> health() {
@@ -41,7 +41,7 @@ public class GenerationController {
   @PostMapping("/generations/videos")
   public ResponseEntity<?> video(@Valid @RequestBody VideoRequest request) {
     return forward("/v1/videos/jobs", Map.of(
-      "prompt",request.prompt(),"image_base64",request.imageBase64(),"steps",12,"fps",8));
+      "prompt",request.prompt(),"image_base64",request.imageBase64(),"aspect_ratio",safeRatio(request.aspectRatio()),"steps",12,"fps",8));
   }
 
   @GetMapping("/generations/videos/{jobId}")
