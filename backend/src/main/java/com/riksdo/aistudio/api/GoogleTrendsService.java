@@ -9,8 +9,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -20,7 +19,20 @@ public class GoogleTrendsService {
   private static final String FEED_URL = "https://trends.google.com/trending/rss?geo=IN";
   private static final String TRENDS_NAMESPACE = "https://trends.google.com/trending/rss";
 
-  public record TrendItem(int rank, String title, String approximateTraffic, String publishedAt) {}
+  private static final List<String> RESTRICTED_PHRASES = List.of(
+      "betting", "sports betting", "casino", "gambling", "lottery",
+      "adult content", "explicit content", "porn", "xxx", "nude",
+      "illegal drugs", "drug trafficking", "cocaine", "heroin", "meth",
+      "marijuana", "cannabis", "opioid", "fentanyl",
+      "suicide", "self harm", "eating disorder",
+      "murder", "mass shooting", "terrorism", "terrorist", "bomb",
+      "firearm", "weapon", "knife attack",
+      "alcohol", "beer", "wine", "vodka", "whisky", "cigarette",
+      "tobacco", "vape", "vaping"
+  );
+
+  public record TrendItem(int rank, String title, String category,
+                          String approximateTraffic, String publishedAt) {}
 
   public List<TrendItem> fetchIndiaTrends() {
     HttpURLConnection connection = null;
@@ -55,7 +67,7 @@ public class GoogleTrendsService {
           if (title.isBlank() || isRestrictedTopic(title)) continue;
           String traffic = namespaceText(item, "approx_traffic");
           String published = childText(item, "pubDate");
-          trends.add(new TrendItem(trends.size() + 1, title, traffic, published));
+          trends.add(new TrendItem(trends.size() + 1, title, classifyTopic(title), traffic, published));
         }
         return List.copyOf(trends);
       }
@@ -78,17 +90,38 @@ public class GoogleTrendsService {
   }
 
   private boolean isRestrictedTopic(String title) {
-    String value = title.toLowerCase(Locale.ROOT);
-    String[] blocked = {
-        "betting", "casino", "gambling", "lottery", "porn", "xxx", "nude",
-        "cocaine", "heroin", "methamphetamine", "marijuana", "cannabis",
-        "suicide", "self-harm", "self harm", "murder", "terrorism", "terrorist",
-        "bomb", "firearm", "gun", "weapon", "knife", "alcohol", "beer", "wine",
-        "vodka", "cigarette", "vape", "smoking"
-    };
-    for (String term : blocked) {
-      if (value.contains(term)) return true;
+    String normalized = " " + normalize(title) + " ";
+    return RESTRICTED_PHRASES.stream()
+        .map(GoogleTrendsService::normalize)
+        .anyMatch(phrase -> !phrase.isBlank() && normalized.contains(" " + phrase + " "));
+  }
+
+  private String classifyTopic(String title) {
+    String value = normalize(title);
+    if (containsAny(value, "cricket", "football", "soccer", "ipl", "match", "tournament",
+        "player", "olympic", "badminton", "tennis", "hockey")) return "Sports";
+    if (containsAny(value, "movie", "film", "actor", "actress", "music", "song",
+        "concert", "series", "trailer", "celebrity")) return "Entertainment";
+    if (containsAny(value, "technology", "artificial intelligence", " ai ",
+        " smartphone", " app ", "software", "launch", "gadget", "space")) return "Technology";
+    if (containsAny(value, "exam", "education", "university", "school", "result",
+        "admission", "scholarship", " syllabus")) return "Education";
+    if (containsAny(value, "business", "market", "company", "startup", "economy",
+        "stock", "industry", "finance")) return "Business";
+    return "General";
+  }
+
+  private boolean containsAny(String value, String... terms) {
+    for (String term : terms) {
+      String normalizedTerm = normalize(term);
+      if ((" " + value + " ").contains(" " + normalizedTerm + " ")) return true;
     }
     return false;
+  }
+
+  private static String normalize(String value) {
+    String ascii = Normalizer.normalize(value.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+        .replaceAll("\\p{M}+", "");
+    return ascii.replaceAll("[^a-z0-9]+", " ").trim().replaceAll("\\s+", " ");
   }
 }
