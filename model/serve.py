@@ -41,6 +41,8 @@ frame_smooth_model = None
 image_size = 64
 video_size = 64
 video_frames = 8
+output_frames = int(os.getenv("RIKSDO_OUTPUT_FRAMES", "24"))
+output_size = int(os.getenv("RIKSDO_OUTPUT_SIZE", "256"))
 
 # One CPU-heavy video job at a time keeps the free instance from being overloaded.
 video_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="riksdo-video")
@@ -60,6 +62,7 @@ class VideoRequest(BaseModel):
     steps: int = Field(default=50, ge=5, le=250)
     fps: int = Field(default=8, ge=2, le=24)
     seed: int = Field(default=42, ge=0, le=2147483647)
+    aspect_ratio: str = Field(default="16:9", pattern="^(16:9|9:16|1:1)$")
 
 
 def _load_checkpoint(path, model_class):
@@ -132,6 +135,8 @@ def health():
         "video_model_loaded": video_model is not None,
         "video_resolution": video_size,
         "video_frames": video_frames,
+        "output_frames": output_frames,
+        "output_size": output_size,
         "motion_flow_loaded": motion_flow_model is not None,
         "camera_motion_loaded": camera_motion_model is not None,
         "frame_smooth_loaded": frame_smooth_model is not None,
@@ -206,13 +211,12 @@ def _generate_video_result(req: VideoRequest):
         image_bytes = base64.b64decode(encoded, validate=True)
         with Image.open(io.BytesIO(image_bytes)) as source:
             source = source.convert("RGB")
-            width, height = source.size
-            side = min(width, height)
-            source = source.crop(
-                ((width - side) // 2, (height - side) // 2,
-                 (width + side) // 2, (height + side) // 2)
-            ).resize((video_size, video_size), Image.Resampling.BICUBIC)
-            source_array = np.asarray(source, dtype=np.float32) / 127.5 - 1.0
+            # The current checkpoint is square; letterbox instead of cropping away
+            # the user's image when conditioning the model.
+            source.thumbnail((video_size, video_size), Image.Resampling.LANCZOS)
+            canvas = Image.new("RGB", (video_size, video_size), (0, 0, 0))
+            canvas.paste(source, ((video_size - source.width) // 2, (video_size - source.height) // 2))
+            source_array = np.asarray(canvas, dtype=np.float32) / 127.5 - 1.0
     except Exception as exc:
         raise HTTPException(400, "image_base64 must contain a valid image") from exc
 
@@ -233,6 +237,7 @@ def _generate_video_result(req: VideoRequest):
         (sample[0].permute(1, 2, 3, 0).cpu().numpy() + 1) * 127.5
     ).clip(0, 255).astype(np.uint8)
     frames = _apply_motion_components(frames)
+    frames = _prepare_export_frames(frames, req.aspect_ratio, output_frames, output_size)
     output_bytes = None
     try:
         # OpenCV handles frame conversion and MP4 writing. Keep imageio as a
@@ -252,12 +257,27 @@ def _generate_video_result(req: VideoRequest):
                     finally:
                         writer.release()
                     candidate = Path(video_path).read_bytes()
-                    if candidate:
+                    # A non-empty MP4 is not enough: verify the container can be
+                    # reopened and that all expected frames are actually readable.
+                    capture = cv2.VideoCapture(video_path)
+                    decoded = 0
+                    if capture.isOpened():
+                        while True:
+                            ok, _ = capture.read()
+                            if not ok:
+                                break
+                            decoded += 1
+                    capture.release()
+                    if candidate and decoded >= len(frames):
                         output_bytes = candidate
+                    else:
+                        logger.error("OpenCV MP4 validation failed bytes=%s decoded_frames=%s expected_frames=%s", len(candidate), decoded, len(frames))
         if output_bytes is None:
             output = io.BytesIO()
             iio.imwrite(output, frames, extension=".mp4", fps=req.fps, codec="libx264")
             output_bytes = output.getvalue()
+            if not output_bytes or len(output_bytes) < 2048:
+                raise RuntimeError("Encoder returned an empty or suspiciously small MP4")
     except Exception as exc:
         logger.exception("Video encoding failed")
         raise HTTPException(
@@ -267,12 +287,47 @@ def _generate_video_result(req: VideoRequest):
     return {
         "model": "RIKSDO-temporal-from-scratch",
         "video_base64": base64.b64encode(output_bytes).decode("ascii"),
-        "width": video_size,
-        "height": video_size,
-        "frames": video_frames,
+        "width": int(frames.shape[2]),
+        "height": int(frames.shape[1]),
+        "frames": len(frames),
         "fps": req.fps,
-        "duration_seconds": round(video_frames / req.fps, 2),
+        "duration_seconds": round(len(frames) / req.fps, 2),
     }
+
+
+def _prepare_export_frames(frames: np.ndarray, aspect_ratio: str, target_frames: int, target_size: int) -> np.ndarray:
+    """Interpolate the checkpoint's short clip and upscale it for practical playback.
+
+    This is temporal interpolation and spatial upscaling, not new learned detail.
+    The learned model still predicts its native low-resolution frame sequence.
+    """
+    if target_frames < len(frames):
+        target_frames = len(frames)
+    source_positions = np.linspace(0, len(frames) - 1, target_frames)
+    interpolated = []
+    for position in source_positions:
+        left = int(np.floor(position))
+        right = min(left + 1, len(frames) - 1)
+        weight = float(position - left)
+        frame = (1.0 - weight) * frames[left].astype(np.float32) + weight * frames[right].astype(np.float32)
+        interpolated.append(np.clip(frame, 0, 255).astype(np.uint8))
+
+    ratios = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}
+    ratio_w, ratio_h = ratios.get(aspect_ratio, (16, 9))
+    canvas_w = target_size if ratio_w >= ratio_h else max(2, int(target_size * ratio_w / ratio_h))
+    canvas_h = target_size if ratio_h >= ratio_w else max(2, int(target_size * ratio_h / ratio_w))
+    if canvas_w % 2: canvas_w -= 1
+    if canvas_h % 2: canvas_h -= 1
+
+    exported = []
+    for frame in interpolated:
+        image = Image.fromarray(frame, mode="RGB")
+        image.thumbnail((canvas_w, canvas_h), Image.Resampling.LANCZOS)
+        canvas = Image.new("RGB", (canvas_w, canvas_h), (0, 0, 0))
+        canvas.paste(image, ((canvas_w - image.width) // 2, (canvas_h - image.height) // 2))
+        exported.append(np.asarray(canvas, dtype=np.uint8))
+    logger.info("Video export prepared source_frames=%s output_frames=%s output_size=%sx%s aspect_ratio=%s", len(frames), len(exported), canvas_w, canvas_h, aspect_ratio)
+    return np.stack(exported, axis=0)
 
 
 @torch.inference_mode()
