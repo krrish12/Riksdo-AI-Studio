@@ -10,6 +10,7 @@ import android.util.Log
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,15 +44,16 @@ private val Muted = Color(0xFF9AA6C2)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { TextToVideoScreen() }
+        setContent { RiksdoApp() }
     }
 }
 
 @Composable
-private fun TextToVideoScreen() {
+private fun TextToVideoScreen(initialPrompt: String = "") {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var prompt by remember { mutableStateOf("") }
+    var prompt by remember { mutableStateOf(initialPrompt) }
+    LaunchedEffect(initialPrompt) { if (initialPrompt.isNotBlank()) prompt = initialPrompt }
     var ratio by remember { mutableStateOf("16:9") }
     var duration by remember { mutableIntStateOf(5) }
     var busy by remember { mutableStateOf(false) }
@@ -230,6 +232,7 @@ private fun TextToVideoScreen() {
                 Text("Backend: ${BuildConfig.API_BASE_URL}", color = Muted, fontSize = 10.sp)
             }
         }
+      }
     }
 }
 
@@ -265,5 +268,36 @@ private suspend fun getJson(endpoint: String): String = withContext(Dispatchers.
         response
     } finally {
         connection.disconnect()
+    }
+}
+
+
+@Composable
+private fun RiksdoApp() {
+    var selectedTab by remember { mutableStateOf("Create") }
+    var selectedTemplate by remember { mutableStateOf("") }
+    MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Accent)) {
+      Column(Modifier.fillMaxSize().background(Ink)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            listOf("Create", "Creator Hub").forEach { tab ->
+                FilterChip(
+                    selected = selectedTab == tab,
+                    onClick = { selectedTab = tab },
+                    label = { Text(tab) }
+                )
+            }
+        }
+        if (selectedTab == "Creator Hub") {
+            CreatorHubScreen(onUseTemplate = {
+                selectedTemplate = it
+                selectedTab = "Create"
+            })
+        } else {
+            TextToVideoScreen(initialPrompt = selectedTemplate)
+        }
+      }
     }
 }
