@@ -65,6 +65,12 @@ class VideoRequest(BaseModel):
     aspect_ratio: str = Field(default="16:9", pattern="^(16:9|9:16|1:1)$")
 
 
+class TextToVideoRequest(BaseModel):
+    prompt: str = Field(min_length=3, max_length=1000)
+    duration_seconds: int = Field(default=5, ge=3, le=12)
+    aspect_ratio: str = Field(default="16:9", pattern="^(16:9|9:16|1:1)$")
+
+
 def _load_checkpoint(path, model_class):
     if not Path(path).exists():
         return None, None
@@ -391,6 +397,18 @@ def _run_video_job(job_id: str, req: VideoRequest):
         with video_jobs_lock:
             video_jobs[job_id]["error"] = str(exc)[:500]
             video_jobs[job_id]["status"] = "failed"
+
+
+@app.post("/v1/videos/text/jobs", status_code=202)
+def submit_text_video_job(req: TextToVideoRequest):
+    # Fail explicitly rather than pretending that the image-conditioned model
+    # can generate a clip from text alone. Its training objective and sampler
+    # require a real first-frame source image.
+    raise HTTPException(
+        503,
+        "Text-to-video is not trained yet. The current RIKSDO video checkpoint "
+        "requires a source frame; no video was generated.",
+    )
 
 
 @app.post("/v1/videos/jobs", status_code=202)
