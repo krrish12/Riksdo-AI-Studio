@@ -11,12 +11,15 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.time.Instant;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1")
 public class GenerationController {
+  private static final Logger log = LoggerFactory.getLogger(GenerationController.class);
   @Value("$"+"{studio.inference.base-url:}") private String inferenceBaseUrl;
 
   public record ImageRequest(@NotBlank @Size(max=2000) String prompt,
@@ -58,27 +61,37 @@ public class GenerationController {
   private String safeRatio(String ratio) { return ratio == null ? "16:9" : ratio; }
 
   private ResponseEntity<?> forward(String path, Map<String,Object> payload) {
+    long started = System.nanoTime();
+    log.info("Inference POST started path={}", path);
     if (inferenceBaseUrl.isBlank()) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
       "status","MODEL_NOT_CONFIGURED","message","The Riksdo inference runtime is not connected. No generation was started."));
     try {
       var response = RestClient.create(inferenceBaseUrl).post().uri(path).body(payload).retrieve().toEntity(String.class);
+      log.info("Inference POST completed path={} status={} duration_ms={}", path, response.getStatusCode().value(), (System.nanoTime()-started)/1_000_000);
       return ResponseEntity.status(response.getStatusCode()).body(response.getBody());
     } catch (RestClientResponseException e) {
+      log.warn("Inference POST rejected path={} status={} duration_ms={} response={}", path, e.getStatusCode().value(), (System.nanoTime()-started)/1_000_000, e.getResponseBodyAsString());
       return ResponseEntity.status(e.getStatusCode()).body(e.getResponseBodyAsString());
     } catch (RestClientException e) {
+      log.error("Inference POST failed path={} duration_ms={}", path, (System.nanoTime()-started)/1_000_000, e);
       return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
         "status","INFERENCE_UNREACHABLE","message","The configured model runtime could not be reached."));
     }
   }
   private ResponseEntity<?> forwardGet(String path) {
+    long started = System.nanoTime();
+    log.info("Inference GET started path={}", path);
     if (inferenceBaseUrl.isBlank()) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
       "status","MODEL_NOT_CONFIGURED","message","The Riksdo inference runtime is not connected."));
     try {
       var response = RestClient.create(inferenceBaseUrl).get().uri(path).retrieve().toEntity(String.class);
+      log.info("Inference GET completed path={} status={} duration_ms={}", path, response.getStatusCode().value(), (System.nanoTime()-started)/1_000_000);
       return ResponseEntity.status(response.getStatusCode()).body(response.getBody());
     } catch (RestClientResponseException e) {
+      log.warn("Inference GET rejected path={} status={} duration_ms={} response={}", path, e.getStatusCode().value(), (System.nanoTime()-started)/1_000_000, e.getResponseBodyAsString());
       return ResponseEntity.status(e.getStatusCode()).body(e.getResponseBodyAsString());
     } catch (RestClientException e) {
+      log.error("Inference GET failed path={} duration_ms={}", path, (System.nanoTime()-started)/1_000_000, e);
       return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
         "status","INFERENCE_UNREACHABLE","message","The configured model runtime could not be reached."));
     }
