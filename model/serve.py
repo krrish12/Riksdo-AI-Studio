@@ -10,8 +10,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import imageio.v3 as iio
-import cv2
 import tempfile
+try:
+    import cv2
+except ImportError:
+    cv2 = None
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -202,22 +205,23 @@ def _generate_video_result(req: VideoRequest):
     try:
         # OpenCV handles frame conversion and MP4 writing. Keep imageio as a
         # fallback because some minimal OpenCV builds lack an MP4 writer.
-        height, width = frames.shape[1], frames.shape[2]
-        with tempfile.TemporaryDirectory() as temp_dir:
-            video_path = str(Path(temp_dir) / "riksdo-output.mp4")
-            writer = cv2.VideoWriter(
-                video_path, cv2.VideoWriter_fourcc(*"mp4v"),
-                float(req.fps), (width, height),
-            )
-            if writer.isOpened():
-                try:
-                    for frame in frames:
-                        writer.write(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
-                finally:
-                    writer.release()
-                candidate = Path(video_path).read_bytes()
-                if candidate:
-                    output_bytes = candidate
+        if cv2 is not None:
+            height, width = frames.shape[1], frames.shape[2]
+            with tempfile.TemporaryDirectory() as temp_dir:
+                video_path = str(Path(temp_dir) / "riksdo-output.mp4")
+                writer = cv2.VideoWriter(
+                    video_path, cv2.VideoWriter_fourcc(*"mp4v"),
+                    float(req.fps), (width, height),
+                )
+                if writer.isOpened():
+                    try:
+                        for frame in frames:
+                            writer.write(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
+                    finally:
+                        writer.release()
+                    candidate = Path(video_path).read_bytes()
+                    if candidate:
+                        output_bytes = candidate
         if output_bytes is None:
             output = io.BytesIO()
             iio.imwrite(output, frames, extension=".mp4", fps=req.fps, codec="libx264")
