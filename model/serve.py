@@ -24,6 +24,7 @@ import torch
 from riksdo_model import RiksdoDiffusion, encode_prompt, cosine_schedule
 from video_model import RiksdoVideoDiffusion
 from video_sampling import sample_video
+from motion_models import RiksdoMotionFlow, RiksdoCameraMotion, RiksdoFrameSmooth
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("riksdo.inference")
@@ -34,6 +35,9 @@ image_model = None
 video_model = None
 image_abar = None
 video_abar = None
+motion_flow_model = None
+camera_motion_model = None
+frame_smooth_model = None
 image_size = 64
 video_size = 64
 video_frames = 8
@@ -73,6 +77,7 @@ def _load_checkpoint(path, model_class):
 @app.on_event("startup")
 def load_models():
     global image_model, video_model, image_abar, video_abar
+    global motion_flow_model, camera_motion_model, frame_smooth_model
     global image_size, video_size, video_frames
 
     image_result, image_checkpoint = _load_checkpoint(
@@ -91,7 +96,27 @@ def load_models():
         video_model, video_abar = video_result
         video_size = int(video_checkpoint.get("size", 64))
         video_frames = int(video_checkpoint.get("frames", 8))
-    logger.info("Model startup complete device=%s image_loaded=%s video_loaded=%s video_size=%s video_frames=%s", device, image_model is not None, video_model is not None, video_size, video_frames)
+    motion_specs = (
+        ("flow", "RIKSDO_FLOW_CHECKPOINT", "checkpoints/riksdo-flow.pt", RiksdoMotionFlow),
+        ("camera", "RIKSDO_CAMERA_CHECKPOINT", "checkpoints/riksdo-camera.pt", RiksdoCameraMotion),
+        ("smooth", "RIKSDO_SMOOTH_CHECKPOINT", "checkpoints/riksdo-smooth.pt", RiksdoFrameSmooth),
+    )
+    motion_models = {}
+    for name, env_name, default_path, model_class in motion_specs:
+        path = os.getenv(env_name, default_path)
+        try:
+            loaded, checkpoint = _load_checkpoint(path, model_class)
+            if loaded:
+                motion_models[name] = loaded[0]
+                logger.info("Motion checkpoint loaded name=%s path=%s epoch=%s val_loss=%s", name, path, checkpoint.get("epoch"), checkpoint.get("val_loss"))
+            else:
+                logger.warning("Optional motion checkpoint missing name=%s path=%s", name, path)
+        except Exception:
+            logger.exception("Optional motion checkpoint failed to load name=%s path=%s", name, path)
+    motion_flow_model = motion_models.get("flow")
+    camera_motion_model = motion_models.get("camera")
+    frame_smooth_model = motion_models.get("smooth")
+    logger.info("Model startup complete device=%s image_loaded=%s video_loaded=%s flow_loaded=%s camera_loaded=%s smooth_loaded=%s video_size=%s video_frames=%s", device, image_model is not None, video_model is not None, motion_flow_model is not None, camera_motion_model is not None, frame_smooth_model is not None, video_size, video_frames)
 
 
 @app.get("/health")
@@ -104,6 +129,9 @@ def health():
         "video_model_loaded": video_model is not None,
         "video_resolution": video_size,
         "video_frames": video_frames,
+        "motion_flow_loaded": motion_flow_model is not None,
+        "camera_motion_loaded": camera_motion_model is not None,
+        "frame_smooth_loaded": frame_smooth_model is not None,
     }
 
 
@@ -201,6 +229,7 @@ def _generate_video_result(req: VideoRequest):
     frames = (
         (sample[0].permute(1, 2, 3, 0).cpu().numpy() + 1) * 127.5
     ).clip(0, 255).astype(np.uint8)
+    frames = _apply_motion_components(frames)
     output_bytes = None
     try:
         # OpenCV handles frame conversion and MP4 writing. Keep imageio as a
@@ -241,6 +270,50 @@ def _generate_video_result(req: VideoRequest):
         "fps": req.fps,
         "duration_seconds": round(video_frames / req.fps, 2),
     }
+
+
+@torch.inference_mode()
+def _apply_motion_components(frames: np.ndarray) -> np.ndarray:
+    """Apply conservative learned motion refinements; absent models are skipped."""
+    if not any((motion_flow_model, camera_motion_model, frame_smooth_model)):
+        return frames
+    output = frames.astype(np.float32).copy()
+    height, width = output.shape[1], output.shape[2]
+    for index in range(1, len(output)):
+        previous = torch.from_numpy(output[index - 1] / 127.5 - 1.0).permute(2, 0, 1).unsqueeze(0).to(device)
+        current = torch.from_numpy(output[index] / 127.5 - 1.0).permute(2, 0, 1).unsqueeze(0).to(device)
+        pair = torch.cat((previous, current), dim=1)
+        if motion_flow_model is not None:
+            predicted_flow = motion_flow_model(pair)[0].permute(1, 2, 0).cpu().numpy()
+            # Training targets are normalized by image size. Apply a small
+            # fraction to avoid unstable large displacements from a tiny model.
+            yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+            map_x = xx - np.clip(predicted_flow[:, :, 0] * width * 0.15, -2.0, 2.0)
+            map_y = yy - np.clip(predicted_flow[:, :, 1] * height * 0.15, -2.0, 2.0)
+            if cv2 is not None:
+                warped = cv2.remap(output[index].astype(np.uint8), map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+                output[index] = warped.astype(np.float32)
+        if camera_motion_model is not None and cv2 is not None:
+            params = camera_motion_model(pair)[0].cpu().numpy()
+            tx = float(np.clip(params[0] * width * 0.10, -2.0, 2.0))
+            ty = float(np.clip(params[1] * height * 0.10, -2.0, 2.0))
+            angle = float(np.clip(params[2] * 0.10, -0.025, 0.025))
+            scale = float(np.exp(np.clip(params[3] * 0.10, -0.02, 0.02)))
+            matrix = cv2.getRotationMatrix2D((width / 2.0, height / 2.0), angle * 57.2958, scale)
+            matrix[0, 2] += tx
+            matrix[1, 2] += ty
+            output[index] = cv2.warpAffine(output[index].astype(np.uint8), matrix, (width, height), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT).astype(np.float32)
+    if frame_smooth_model is not None and len(output) >= 3:
+        refined = output.copy()
+        for index in range(1, len(output) - 1):
+            left = torch.from_numpy(output[index - 1] / 127.5 - 1.0).permute(2, 0, 1).unsqueeze(0).to(device)
+            right = torch.from_numpy(output[index + 1] / 127.5 - 1.0).permute(2, 0, 1).unsqueeze(0).to(device)
+            predicted = frame_smooth_model(torch.cat((left, right), dim=1))[0].permute(1, 2, 0).cpu().numpy()
+            predicted = (predicted + 1.0) * 127.5
+            refined[index] = 0.85 * output[index] + 0.15 * predicted
+        output = refined
+    logger.info("Motion refinement applied flow=%s camera=%s smooth=%s frames=%s", motion_flow_model is not None, camera_motion_model is not None, frame_smooth_model is not None, len(output))
+    return np.clip(output, 0, 255).astype(np.uint8)
 
 
 
