@@ -62,6 +62,6 @@ STUDIO_API_BASE_URL=https://your-backend-host
 The default URL in the Gradle configuration is a placeholder and must be replaced with the deployed backend URL.
 
 ## Model status and limitations
-This app/backend change provides the text-to-video interface and job API contract. It does **not** mean a production-ready text-to-video model is already trained or deployed. The existing experimental RIKSDO checkpoint has not yet demonstrated reliable prompt-to-video quality. Until a compatible RIKSDO inference runtime is deployed, the backend intentionally returns HTTP 503 `MODEL_NOT_CONFIGURED` rather than showing a fake result.
+This app/backend change provides the text-to-video interface and job API contract. It does **not** mean a production-ready text-to-video model is already trained or deployed. The current `RiksdoVideoDiffusion` model and its training/sampling pipeline require a real source frame as conditioning; they cannot currently generate a video from text alone. The text-only inference route therefore returns HTTP 503 with an explicit explanation instead of fabricating a result. A separate text-to-video training objective, sampler, checkpoint, and evaluation are still required.
 
 The project goal remains an independently trained RIKSDO model. Preserve the original checkpoint; use a separate experimental checkpoint for further training and evaluation. A normal free CPU web-service instance is not suitable for high-quality video inference.
