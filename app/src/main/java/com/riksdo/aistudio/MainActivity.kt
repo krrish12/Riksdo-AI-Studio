@@ -180,6 +180,12 @@ private fun TextToVideoScreen(initialPrompt: String = "") {
                                         throw error
                                     }
                                 }
+                                val stats = context.getSharedPreferences("riksdo_creator_stats", android.content.Context.MODE_PRIVATE)
+                                stats.edit()
+                                    .putInt("completed_generations", stats.getInt("completed_generations", 0) + 1)
+                                    .putInt("saved_videos", stats.getInt("saved_videos", 0) + 1)
+                                    .putLong("total_video_seconds", stats.getLong("total_video_seconds", 0L) + duration)
+                                    .apply()
                                 videoPath = file.absolutePath
                                 "Video generated and saved to Movies/RIKSDO."
                             } catch (error: Exception) {
@@ -285,7 +291,7 @@ private fun RiksdoApp() {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            listOf("Create", "Creator Hub", "Script Studio", "Trends").forEach { tab ->
+            listOf("Create", "Creator Hub", "Script Studio", "Trends", "Analytics").forEach { tab ->
                 FilterChip(
                     selected = selectedTab == tab,
                     onClick = { selectedTab = tab },
@@ -306,6 +312,7 @@ private fun RiksdoApp() {
                 selectedTemplate = it
                 selectedTab = "Create"
             })
+            "Analytics" -> CreatorAnalyticsScreen()
             else -> TextToVideoScreen(initialPrompt = selectedTemplate)
         }
       }
