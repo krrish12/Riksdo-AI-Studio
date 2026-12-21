@@ -129,12 +129,15 @@ private fun TextToVideoScreen() {
                                     val response = getJson("$base/api/v1/generations/text-to-video/$jobId")
                                     val statusObject = JSONObject(response)
                                     val jobStatus = statusObject.optString("status", "unknown").lowercase()
+                                    val stage = statusObject.optString("stage", "")
                                     finalStatusBody = response
-                                    status = when (jobStatus) {
-                                        "queued" -> "Video job queued. Waiting for the RIKSDO model…"
-                                        "running", "processing" -> "RIKSDO is generating your video…"
-                                        "completed", "succeeded" -> "Video generation complete. Preparing your MP4…"
-                                        "failed" -> throw IllegalStateException(statusObject.optString("error", "Video generation failed."))
+                                    status = when {
+                                        jobStatus == "queued" -> "Video job queued. Waiting for RIKSDO…"
+                                        jobStatus == "running" && stage == "image_generation" -> "Step 1 of 2: RIKSDO is generating the starting image…"
+                                        jobStatus == "running" && stage == "video_generation" -> "Step 2 of 2: RIKSDO is animating the generated image…"
+                                        jobStatus == "running" || jobStatus == "processing" -> "RIKSDO is generating your video…"
+                                        jobStatus == "completed" || jobStatus == "succeeded" -> "Video generation complete. Preparing your MP4…"
+                                        jobStatus == "failed" -> throw IllegalStateException(statusObject.optString("error", "Video generation failed."))
                                         else -> "Video job status: $jobStatus"
                                     }
                                     if (jobStatus == "completed" || jobStatus == "succeeded") {
