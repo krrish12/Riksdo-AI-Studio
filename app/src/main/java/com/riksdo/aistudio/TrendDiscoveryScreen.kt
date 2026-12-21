@@ -23,6 +23,7 @@ import java.net.URL
 private data class TrendCardData(
     val rank: Int,
     val title: String,
+    val category: String,
     val approximateTraffic: String,
     val publishedAt: String
 )
@@ -61,7 +62,7 @@ fun TrendDiscoveryScreen(onUsePrompt: (String) -> Unit) {
     ) {
         Text("RIKSDO TREND DISCOVERY", color = Color(0xFF9AA6C2), fontSize = 11.sp, letterSpacing = 2.sp)
         Text("Find a timely idea for your next video.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-        Text("Live search topics from Google Trends for India. Pick a topic, then turn it into an original video prompt.", color = Color(0xFF9AA6C2), fontSize = 13.sp)
+        Text("India search topics grouped by broad category. Choose a topic to turn it into an original video prompt.", color = Color(0xFF9AA6C2), fontSize = 13.sp)
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = { refresh() }, enabled = !loading) {
@@ -94,6 +95,8 @@ fun TrendDiscoveryScreen(onUsePrompt: (String) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("#${trend.rank}", color = Color(0xFF8B7CFF), fontWeight = FontWeight.Bold)
                         Spacer(Modifier.width(8.dp))
+                        Text(trend.category, color = Color(0xFFB7A9FF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(8.dp))
                         Text(trend.approximateTraffic.ifBlank { "Trending search" }, color = Color(0xFF9AA6C2), fontSize = 12.sp)
                     }
                     Text(trend.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -117,7 +120,7 @@ fun TrendDiscoveryScreen(onUsePrompt: (String) -> Unit) {
         }
 
         Text(
-            "Source: Google Trends Trending Now RSS. Search interest is not a measure of video views or a guarantee of audience growth. Topics are filtered before display; feed availability can change.",
+            "Source: Google Trends Trending Now RSS. Topics are screened using a server-side phrase filter and assigned broad categories; this is not a guarantee that every unsuitable topic will be caught. Search interest is not a measure of video views or a guarantee of audience growth.",
             color = Color(0xFF9AA6C2),
             fontSize = 11.sp
         )
@@ -145,6 +148,7 @@ private suspend fun fetchIndiaTrends(): Pair<List<TrendCardData>, String> = with
                 result += TrendCardData(
                     rank = item.optInt("rank", index + 1),
                     title = item.optString("title"),
+                    category = item.optString("category", "General"),
                     approximateTraffic = item.optString("approximateTraffic"),
                     publishedAt = item.optString("publishedAt")
                 )
