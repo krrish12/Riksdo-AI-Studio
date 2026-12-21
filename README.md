@@ -58,6 +58,8 @@ The corresponding public backend routes are under `/api/v1/generations/text-to-v
 
 Set `STUDIO_INFERENCE_BASE_URL` on the backend host to the HTTPS base URL of the RIKSDO inference runtime. Do not put credentials in the Android app or Git repository; keep any secrets in backend environment settings.
 
+The inference runtime uses `RIKSDO_TEXT_VIDEO_STEPS` to control temporal diffusion iterations (default `12`, bounded to 5–50). The default is tuned for the CPU-only free instance; increasing it may improve sampling refinement but will increase generation time. Configure it only in the Model API service environment.
+
 ## Build Android
 Open the project in Android Studio and sync Gradle, or run:
 
