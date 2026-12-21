@@ -44,6 +44,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.UnknownHostException
+import java.net.SocketTimeoutException
 
 private val Ink = Color(0xFF0B1020)
 private val Panel = Color(0xFF151D32)
@@ -162,6 +163,7 @@ private fun StudioScreen() {
                                             throw IllegalStateException("Video status check failed (HTTP " + statusCode + "): " + statusBody)
                                         }
                                         jobStatus = JSONObject(statusBody).getString("status")
+                                        Log.i("RIKSDO", "Video job status jobId=$jobId status=$jobStatus")
                                         result = when (jobStatus) {
                                             "queued" -> "Video job queued. Waiting for RIKSDO…"
                                             "running" -> "RIKSDO is generating your video. This can take several minutes…"
@@ -370,8 +372,9 @@ private suspend fun postJson(endpoint: String, body: String): String {
 }
 
 private suspend fun getJson(endpoint: String): String {
-    var dnsError: UnknownHostException? = null
-    for (attempt in 0 until 4) {
+    var lastNetworkError: Exception? = null
+    // GET requests are safe to retry: a temporary read timeout does not create another video job.
+    for (attempt in 0 until 6) {
         try {
             return withContext(Dispatchers.IO) {
                 val connection = URL(endpoint).openConnection() as HttpURLConnection
@@ -386,11 +389,16 @@ private suspend fun getJson(endpoint: String): String {
                 } finally { connection.disconnect() }
             }
         } catch (e: UnknownHostException) {
-            dnsError = e
-            if (attempt < 3) delay(1000L * (attempt + 1))
+            lastNetworkError = e
+            Log.w("RIKSDO", "GET DNS lookup failed attempt=${attempt + 1}/6 endpoint=$endpoint", e)
+            if (attempt < 5) delay(1500L * (attempt + 1))
+        } catch (e: SocketTimeoutException) {
+            lastNetworkError = e
+            Log.w("RIKSDO", "GET timed out attempt=${attempt + 1}/6 endpoint=$endpoint", e)
+            if (attempt < 5) delay(2000L * (attempt + 1))
         }
     }
-    throw IllegalStateException("Cannot resolve the RIKSDO backend while checking the video job. The job may still be running; retry when your network is stable.", dnsError)
+    throw IllegalStateException("RIKSDO status request timed out or could not connect after 6 attempts. The video job may still be running; try again later.", lastNetworkError)
 }
 
 @Composable
