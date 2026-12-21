@@ -37,4 +37,4 @@ The create response must include `job_id`. Status responses should use `queued`,
 
 Set `STUDIO_INFERENCE_BASE_URL` as a server-side environment variable. Keep any model secrets on the backend; never put them in the Android app or Git repository.
 
-The current RIKSDO temporal checkpoint is image-conditioned and requires a source frame. The text-only inference route therefore returns HTTP 503 with an explicit explanation until a separate text-to-video model, training objective, and sampler are implemented and validated. The app must not fabricate a generated video. A CPU web service is an API host, not a practical GPU video inference machine.
+The text-only inference route runs a two-stage pipeline: (1) RIKSDO's text-to-image model generates the initial frame from the prompt; (2) that frame and the same prompt are passed to the image-conditioned RIKSDO temporal video model. Both checkpoints must be trained and mounted. The current video model's first-frame conditioning is why the image-generation stage is required. The app must not fabricate a generated video. A CPU web service is an API host, not a practical GPU video inference machine.
