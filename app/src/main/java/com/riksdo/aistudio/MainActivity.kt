@@ -136,7 +136,7 @@ private fun StudioScreen() {
                                 val endpoint = BuildConfig.API_BASE_URL.trimEnd('/') +
                                     if (isVideo) "/api/v1/generations/videos" else "/api/v1/generations/images"
                                 val payloadObject = JSONObject().put("prompt", prompt)
-                                if (isVideo) payloadObject.put("imageBase64", imageBase64)
+                                if (isVideo) payloadObject.put("imageBase64", imageBase64).put("aspectRatio", ratio)
                                 else payloadObject.put("aspectRatio", ratio)
                                 Log.i("RIKSDO", "Submitting generation mode=${if (isVideo) "video" else "image"} endpoint=$endpoint")
                                 val response = postJson(endpoint, payloadObject.toString())
