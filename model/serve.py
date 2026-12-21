@@ -105,12 +105,15 @@ def load_models():
     for name, env_name, default_path, model_class in motion_specs:
         path = os.getenv(env_name, default_path)
         try:
-            loaded, checkpoint = _load_checkpoint(path, model_class)
-            if loaded:
-                motion_models[name] = loaded[0]
-                logger.info("Motion checkpoint loaded name=%s path=%s epoch=%s val_loss=%s", name, path, checkpoint.get("epoch"), checkpoint.get("val_loss"))
-            else:
+            if not Path(path).exists():
                 logger.warning("Optional motion checkpoint missing name=%s path=%s", name, path)
+                continue
+            checkpoint = torch.load(path, map_location=device, weights_only=True)
+            model = model_class().to(device)
+            model.load_state_dict(checkpoint["model"])
+            model.eval()
+            motion_models[name] = model
+            logger.info("Motion checkpoint loaded name=%s path=%s epoch=%s val_loss=%s", name, path, checkpoint.get("epoch"), checkpoint.get("val_loss"))
         except Exception:
             logger.exception("Optional motion checkpoint failed to load name=%s path=%s", name, path)
     motion_flow_model = motion_models.get("flow")
