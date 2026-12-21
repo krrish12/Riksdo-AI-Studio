@@ -3,7 +3,10 @@
 RIKSDO AI Studio is an Android app and Spring Boot backend focused on **text-to-video generation only**. Users enter a text prompt, choose duration and aspect ratio, and receive an MP4 when a compatible RIKSDO inference runtime is connected.
 
 ## App features
-- One creation mode: Text-to-Video. No image upload, text-to-image, or image-to-video workflow.
+- Text-to-Video creation plus a Creator Hub with reusable prompt starters for cinematic nature, mini stories, motivation, food and product showcase videos.
+- Creator Hub templates prefill the existing Text-to-Video prompt; generation still uses the existing RIKSDO pipeline.
+- Creator Pro subscription presentation is a preview only; billing and paid entitlements are not implemented yet.
+- One generation mode: Text-to-Video. No image upload, text-to-image, or image-to-video workflow.
 - Prompt input, aspect ratios (16:9, 9:16, 1:1), and durations (3, 5, 8, or 12 seconds).
 - Asynchronous generation status: queued, running/processing, completed, or failed.
 - MP4 preview and save to the device's Movies/RIKSDO folder.
