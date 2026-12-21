@@ -90,7 +90,8 @@ fun ScriptCaptionScreen(onUsePrompt: (String) -> Unit) {
             ScriptOutputCard("SCENE 2", pack.sceneTwo, context)
             ScriptOutputCard("SCENE 3", pack.sceneThree, context)
             ScriptOutputCard("SOCIAL CAPTION", pack.caption, context)
-            val tags = "#RIKSDO #ShortVideo #Reels #" + topic.replace(Regex("[^A-Za-z0-9]"), "").take(20)
+            val topicTag = topic.replace(Regex("[^A-Za-z0-9]"), "").take(20).ifBlank { "Creator" }
+            val tags = "#RIKSDO #ShortVideo #Reels #" + topicTag
             ScriptOutputCard("HASHTAG IDEAS", tags, context)
             Button(
                 onClick = {
