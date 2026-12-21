@@ -65,6 +65,12 @@ class VideoRequest(BaseModel):
     aspect_ratio: str = Field(default="16:9", pattern="^(16:9|9:16|1:1)$")
 
 
+class TextToVideoRequest(BaseModel):
+    prompt: str = Field(min_length=3, max_length=1000)
+    duration_seconds: int = Field(default=5, ge=3, le=12)
+    aspect_ratio: str = Field(default="16:9", pattern="^(16:9|9:16|1:1)$")
+
+
 def _load_checkpoint(path, model_class):
     if not Path(path).exists():
         return None, None
@@ -199,7 +205,7 @@ def generate_video(req: VideoRequest):
 
 
 @torch.inference_mode()
-def _generate_video_result(req: VideoRequest):
+def _generate_video_result(req: VideoRequest, duration_seconds: int | None = None):
     if video_model is None:
         raise HTTPException(
             503,
@@ -237,7 +243,8 @@ def _generate_video_result(req: VideoRequest):
         (sample[0].permute(1, 2, 3, 0).cpu().numpy() + 1) * 127.5
     ).clip(0, 255).astype(np.uint8)
     frames = _apply_motion_components(frames)
-    frames = _prepare_export_frames(frames, req.aspect_ratio, output_frames, output_size)
+    target_frames = max(output_frames, req.fps * duration_seconds) if duration_seconds else output_frames
+    frames = _prepare_export_frames(frames, req.aspect_ratio, target_frames, output_size)
     output_bytes = None
     try:
         # OpenCV handles frame conversion and MP4 writing. Keep imageio as a
@@ -393,6 +400,83 @@ def _run_video_job(job_id: str, req: VideoRequest):
             video_jobs[job_id]["status"] = "failed"
 
 
+def _run_text_video_job(job_id: str, req: TextToVideoRequest):
+    started = time.monotonic()
+    logger.info("Text-to-video job started job_id=%s duration=%s aspect_ratio=%s",
+                job_id, req.duration_seconds, req.aspect_ratio)
+    with video_jobs_lock:
+        video_jobs[job_id]["status"] = "running"
+        video_jobs[job_id]["stage"] = "image_generation"
+    try:
+        # Stage 1: generate a first frame from the user's text using RIKSDO's
+        # separately trained image diffusion checkpoint.
+        image_result = generate_image(ImageRequest(prompt=req.prompt, steps=5, seed=42))
+        image_base64 = image_result["image_base64"]
+        logger.info("Text-to-video first frame generated job_id=%s width=%s height=%s",
+                    job_id, image_result["width"], image_result["height"])
+
+        # Stage 2: pass that generated frame and the same text prompt to the
+        # existing image-conditioned temporal video model.
+        with video_jobs_lock:
+            video_jobs[job_id]["stage"] = "video_generation"
+        video_request = VideoRequest(
+            prompt=req.prompt,
+            image_base64=image_base64,
+            steps=50,
+            fps=8,
+            seed=42,
+            aspect_ratio=req.aspect_ratio,
+        )
+        result = _generate_video_result(video_request, duration_seconds=req.duration_seconds)
+        result["pipeline"] = ["RIKSDO-text-to-image", "RIKSDO-image-conditioned-video"]
+        with video_jobs_lock:
+            video_jobs[job_id]["result"] = result
+            video_jobs[job_id]["status"] = "completed"
+            video_jobs[job_id]["stage"] = "completed"
+        logger.info("Text-to-video job completed job_id=%s duration_seconds=%.2f",
+                    job_id, time.monotonic() - started)
+    except Exception as exc:
+        logger.exception("Text-to-video job failed job_id=%s duration_seconds=%.2f",
+                         job_id, time.monotonic() - started)
+        with video_jobs_lock:
+            video_jobs[job_id]["error"] = str(exc)[:500]
+            video_jobs[job_id]["status"] = "failed"
+            video_jobs[job_id]["stage"] = "failed"
+
+
+@app.post("/v1/videos/text/jobs", status_code=202)
+def submit_text_video_job(req: TextToVideoRequest):
+    if image_model is None:
+        raise HTTPException(
+            503,
+            "RIKSDO text-to-image checkpoint is not trained or mounted. "
+            "The text-to-video pipeline needs it to create the first frame.",
+        )
+    if video_model is None:
+        raise HTTPException(
+            503,
+            "RIKSDO video checkpoint is not trained or mounted. "
+            "The text-to-video pipeline needs it to animate the generated first frame.",
+        )
+    with video_jobs_lock:
+        active = sum(1 for job in video_jobs.values()
+                     if job["status"] in ("queued", "running"))
+        if active >= 2:
+            raise HTTPException(429, "RIKSDO is busy. Wait for the current video job to finish.")
+        job_id = uuid.uuid4().hex
+        video_jobs[job_id] = {
+            "status": "queued", "stage": "queued", "result": None, "error": None
+        }
+    try:
+        logger.info("Text-to-video job queued job_id=%s active_jobs=%s", job_id, active + 1)
+        video_executor.submit(_run_text_video_job, job_id, req)
+    except Exception:
+        with video_jobs_lock:
+            video_jobs.pop(job_id, None)
+        raise HTTPException(503, "Could not queue the text-to-video generation job.")
+    return {"job_id": job_id, "status": "queued", "stage": "queued"}
+
+
 @app.post("/v1/videos/jobs", status_code=202)
 def submit_video_job(req: VideoRequest):
     if video_model is None:
@@ -424,7 +508,7 @@ def get_video_job(job_id: str):
         if job is None:
             raise HTTPException(404, "Video job was not found. It may have expired after a service restart.")
         logger.info("Video job status requested job_id=%s status=%s", job_id, job["status"])
-        return {"job_id": job_id, "status": job["status"], "error": job["error"]}
+        return {"job_id": job_id, "status": job["status"], "stage": job.get("stage", job["status"]), "error": job["error"]}
 
 
 @app.get("/v1/videos/jobs/{job_id}/result")

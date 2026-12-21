@@ -1,18 +1,20 @@
-# Riksdo AI Studio
+# RIKSDO AI Studio
 
-Android studio and backend gateway for cinematic text-to-image and image-to-video workflows.
+RIKSDO AI Studio is an Android app and Spring Boot backend focused on **text-to-video generation only**. Users enter a text prompt, choose duration and aspect ratio, and receive an MP4 when a compatible RIKSDO inference runtime is connected.
 
-## What is included
-- Android Kotlin + Jetpack Compose app with Text-to-Image and Image-to-Video modes.
-- Prompt, aspect-ratio and source-image URL inputs.
-- Android networking to the backend; API responses and errors are shown in the app.
-- Spring Boot 3 / Java 17 API with validation and health endpoint.
-- Configurable server-side inference gateway. The API forwards generation requests to a separately hosted inference runtime when configured.
-- Dockerfile for the API and GitHub Actions workflows for Android and backend builds.
+## App features
+- Text-to-Video creation plus a Creator Hub with reusable prompt starters for cinematic nature, mini stories, motivation, food and product showcase videos.
+- Creator Hub templates prefill the existing Text-to-Video prompt; generation still uses the existing RIKSDO pipeline.
+- Creator Pro subscription presentation is a preview only; billing and paid entitlements are not implemented yet.
+- One generation mode: Text-to-Video. No image upload, text-to-image, or image-to-video workflow.
+- Prompt input, aspect ratios (16:9, 9:16, 1:1), and durations (3, 5, 8, or 12 seconds).
+- Asynchronous generation status: queued, running/processing, completed, or failed.
+- MP4 preview and save to the device's Movies/RIKSDO folder.
+- Android networking calls the backend only; model access stays server-side.
 
 ## Repository layout
-- `app/`: Android application.
-- `backend/`: Spring Boot API gateway.
+- `app/`: Android Kotlin + Jetpack Compose application.
+- `backend/`: Spring Boot 3 / Java 17 API gateway.
 - `.github/workflows/`: CI builds.
 
 ## Run the backend
@@ -20,25 +22,49 @@ Android studio and backend gateway for cinematic text-to-image and image-to-vide
 cd backend
 mvn spring-boot:run
 ```
+
 Health endpoint: `GET /api/v1/health`.
 
-## Connect an inference runtime
-Set `STUDIO_INFERENCE_BASE_URL` on the backend host to the HTTPS base URL of a compatible inference server. The inference server must implement:
-- `POST /v1/images/generations` accepting `prompt`, `aspectRatio`.
-- `POST /v1/videos/generations` accepting `prompt`, `imageUrl`, `aspectRatio`, `durationSeconds`.
+## Text-to-video API
+The Android app submits:
 
-Do not put provider credentials in the Android app or Git repository. Store credentials only as backend environment secrets. When the inference URL is empty, the API intentionally returns HTTP 503 with `MODEL_NOT_CONFIGURED`; this avoids pretending a generation happened.
+```http
+POST /api/v1/generations/text-to-video
+Content-Type: application/json
+```
+
+```json
+{
+  "prompt": "A flock of birds flying above a misty forest at sunrise",
+  "aspectRatio": "16:9",
+  "durationSeconds": 5
+}
+```
+
+The backend forwards this to the configured inference runtime at `POST /v1/videos/text/jobs` using `prompt`, `aspect_ratio`, and `duration_seconds`. The runtime must return a `job_id`. The app then polls:
+- `GET /v1/videos/jobs/{jobId}` for `queued`, `running`/ `processing`, `completed`, or `failed` status and the current pipeline stage.
+- `GET /v1/videos/jobs/{jobId}/result` for a JSON response containing `video_base64` when complete.
+
+The corresponding public backend routes are under `/api/v1/generations/text-to-video`.
+
+Set `STUDIO_INFERENCE_BASE_URL` on the backend host to the HTTPS base URL of the RIKSDO inference runtime. Do not put credentials in the Android app or Git repository; keep any secrets in backend environment settings.
 
 ## Build Android
-Open in Android Studio and sync Gradle, or run:
+Open the project in Android Studio and sync Gradle, or run:
+
 ```bash
 gradle :app:assembleDebug
 ```
+
 Configure the backend address in `gradle.properties`:
+
 ```properties
 STUDIO_API_BASE_URL=https://your-backend-host
 ```
-The default value is a placeholder and must be replaced before using the app against a deployed backend.
 
-## Model ownership and current limitation
-This repository does not contain trained model weights or training data, and it does not claim that a proprietary model has already been trained. The backend is a gateway; cinematic image/video generation requires a compatible inference runtime with licensed weights and sufficient GPU capacity. Creating a genuinely owned model requires a documented dataset/license review, training or fine-tuning, evaluation, and deployment. A normal free CPU web-service instance is not suitable for high-quality video inference.
+The default URL in the Gradle configuration is a placeholder and must be replaced with the deployed backend URL.
+
+## Model status and limitations
+This app/backend change provides the text-to-video interface and job API contract. It does **not** mean a production-ready text-to-video model is already trained or deployed. The text-to-video pipeline first runs the RIKSDO text-to-image checkpoint to create a starting frame, then passes that frame and the original prompt into the RIKSDO temporal video checkpoint. The current temporal model is image-conditioned, so this two-stage pipeline is the supported text-prompt workflow; both checkpoints must be trained and mounted. The quality of the final video depends on both models and must be evaluated. The pipeline does not use a third-party generation API.
+
+The project goal remains an independently trained RIKSDO model. Preserve the original checkpoint; use a separate experimental checkpoint for further training and evaluation. A normal free CPU web-service instance is not suitable for high-quality video inference.
