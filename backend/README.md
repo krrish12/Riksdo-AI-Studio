@@ -30,8 +30,8 @@ Allowed aspect ratios: `16:9`, `9:16`, `1:1`. Allowed durations: 3–12 seconds.
 
 The backend forwards requests to the configured RIKSDO inference runtime:
 - `POST /v1/videos/text/jobs`
-- `GET /v1/videos/text/jobs/{jobId}`
-- `GET /v1/videos/text/jobs/{jobId}/result`
+- `GET /v1/videos/jobs/{jobId}`
+- `GET /v1/videos/jobs/{jobId}/result`
 
 The create response must include `job_id`. Status responses should use `queued`, `running` or `processing`, `completed`, or `failed`. The result response must contain `video_base64` after successful completion.
 
