@@ -11,6 +11,7 @@ RIKSDO AI Studio is an Android app and Spring Boot backend focused on **text-to-
 - Creator Analytics shows completed generations, videos saved to the device and total generated video duration using local on-device counters. It does not claim to show social-platform views, subscribers, watch time or earnings; platform connections and monetization are not implemented.
 - Content Planner lets creators save video ideas, choose a planned date and platform, and track their own Planned / Ready / Published checklist status. Items are stored locally; the app does not automatically publish or verify social posts.
 - Saved Drafts stores reusable video prompt drafts locally, supports deleting drafts, and can load a saved prompt into the existing Text-to-Video creator. Drafts are not uploaded to the backend.
+- Creator Profile stores a display name, optional channel handle, short bio, primary platform and preferred language locally on the device. It does not provide social sign-in, account verification or cloud sync.
 - One generation mode: Text-to-Video. No image upload, text-to-image, or image-to-video workflow.
 - Prompt input, aspect ratios (16:9, 9:16, 1:1), and durations (3, 5, 8, or 12 seconds).
 - Asynchronous generation status: queued, running/processing, completed, or failed.
