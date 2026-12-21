@@ -1,6 +1,8 @@
 """Inference API for trained RIKSDO checkpoints; refuses generation if untrained."""
 import os
 import io
+import logging
+import time
 import base64
 import threading
 import uuid
@@ -17,6 +19,9 @@ import torch
 from riksdo_model import RiksdoDiffusion, encode_prompt, cosine_schedule
 from video_model import RiksdoVideoDiffusion
 from video_sampling import sample_video
+
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logger = logging.getLogger("riksdo.inference")
 
 app = FastAPI(title="RIKSDO Model API", version="0.2.0")
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -81,6 +86,7 @@ def load_models():
         video_model, video_abar = video_result
         video_size = int(video_checkpoint.get("size", 64))
         video_frames = int(video_checkpoint.get("frames", 8))
+    logger.info("Model startup complete device=%s image_loaded=%s video_loaded=%s video_size=%s video_frames=%s", device, image_model is not None, video_model is not None, video_size, video_frames)
 
 
 @app.get("/health")
@@ -211,6 +217,8 @@ def _generate_video_result(req: VideoRequest):
 
 
 def _run_video_job(job_id: str, req: VideoRequest):
+    started = time.monotonic()
+    logger.info("Video job started job_id=%s steps=%s fps=%s", job_id, req.steps, req.fps)
     with video_jobs_lock:
         video_jobs[job_id]["status"] = "running"
     try:
@@ -218,7 +226,9 @@ def _run_video_job(job_id: str, req: VideoRequest):
         with video_jobs_lock:
             video_jobs[job_id]["result"] = result
             video_jobs[job_id]["status"] = "completed"
+        logger.info("Video job completed job_id=%s duration_seconds=%.2f output_bytes=%s", job_id, time.monotonic() - started, len(base64.b64decode(result["video_base64"])))
     except Exception as exc:
+        logger.exception("Video job failed job_id=%s duration_seconds=%.2f", job_id, time.monotonic() - started)
         with video_jobs_lock:
             video_jobs[job_id]["error"] = str(exc)[:500]
             video_jobs[job_id]["status"] = "failed"
@@ -239,6 +249,7 @@ def submit_video_job(req: VideoRequest):
         job_id = uuid.uuid4().hex
         video_jobs[job_id] = {"status": "queued", "result": None, "error": None}
     try:
+        logger.info("Video job queued job_id=%s active_jobs=%s", job_id, active + 1)
         video_executor.submit(_run_video_job, job_id, req)
     except Exception:
         with video_jobs_lock:
@@ -253,6 +264,7 @@ def get_video_job(job_id: str):
         job = video_jobs.get(job_id)
         if job is None:
             raise HTTPException(404, "Video job was not found. It may have expired after a service restart.")
+        logger.info("Video job status requested job_id=%s status=%s", job_id, job["status"])
         return {"job_id": job_id, "status": job["status"], "error": job["error"]}
 
 
