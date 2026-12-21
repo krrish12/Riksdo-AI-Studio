@@ -56,7 +56,7 @@ public class GenerationController {
           "status", "INVALID_JOB_ID",
           "message", "The video job ID is invalid."));
     }
-    return forwardGet("/v1/videos/text/jobs/" + jobId);
+    return forwardGet("/v1/videos/jobs/" + jobId);
   }
 
   @GetMapping("/generations/text-to-video/{jobId}/result")
@@ -66,7 +66,7 @@ public class GenerationController {
           "status", "INVALID_JOB_ID",
           "message", "The video job ID is invalid."));
     }
-    return forwardGet("/v1/videos/text/jobs/" + jobId + "/result");
+    return forwardGet("/v1/videos/jobs/" + jobId + "/result");
   }
 
   private boolean validJobId(String jobId) {
