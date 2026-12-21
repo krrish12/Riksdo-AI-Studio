@@ -7,6 +7,7 @@ RIKSDO AI Studio is an Android app and Spring Boot backend focused on **text-to-
 - Creator Hub templates prefill the existing Text-to-Video prompt; generation still uses the existing RIKSDO pipeline.
 - Creator Pro subscription presentation is a preview only; billing and paid entitlements are not implemented yet.
 - Script & Caption Studio creates editable short-video outlines, captions and hashtag ideas in English, Telugu and Hindi using local templates; it is not connected to a generative AI text model yet.
+- Trend Discovery displays current India search topics from Google's public Trending Now RSS feed and can turn a selected topic into a video prompt. The feed is best-effort and may be unavailable; search interest does not guarantee video views or growth.
 - One generation mode: Text-to-Video. No image upload, text-to-image, or image-to-video workflow.
 - Prompt input, aspect ratios (16:9, 9:16, 1:1), and durations (3, 5, 8, or 12 seconds).
 - Asynchronous generation status: queued, running/processing, completed, or failed.
@@ -25,6 +26,8 @@ mvn spring-boot:run
 ```
 
 Health endpoint: `GET /api/v1/health`.
+
+Trend endpoint: `GET /api/v1/trends` returns the current India feed items, approximate traffic labels and publish times. The backend fetches the public Google Trends RSS feed; no API key is required.
 
 ## Text-to-video API
 The Android app submits:
