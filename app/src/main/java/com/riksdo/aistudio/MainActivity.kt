@@ -10,6 +10,7 @@ import android.util.Log
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -231,6 +232,7 @@ private fun TextToVideoScreen(initialPrompt: String = "") {
                 Text("Backend: ${BuildConfig.API_BASE_URL}", color = Muted, fontSize = 10.sp)
             }
         }
+      }
     }
 }
 
@@ -274,7 +276,8 @@ private suspend fun getJson(endpoint: String): String = withContext(Dispatchers.
 private fun RiksdoApp() {
     var selectedTab by remember { mutableStateOf("Create") }
     var selectedTemplate by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(Ink)) {
+    MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Accent)) {
+      Column(Modifier.fillMaxSize().background(Ink)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
