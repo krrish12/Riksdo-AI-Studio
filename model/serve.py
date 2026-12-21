@@ -46,7 +46,7 @@ video_jobs_lock = threading.Lock()
 
 class ImageRequest(BaseModel):
     prompt: str = Field(min_length=3, max_length=1000)
-    steps: int = Field(default=50, ge=5, le=250)
+    steps: int = Field(default=5, ge=3, le=20)
     seed: int = Field(default=42, ge=0, le=2147483647)
 
 
@@ -234,7 +234,7 @@ def _generate_video_result(req: VideoRequest):
 
     return {
         "model": "RIKSDO-temporal-from-scratch",
-        "video_base64": base64.b64encode(output.getvalue()).decode("ascii"),
+        "video_base64": base64.b64encode(output_bytes).decode("ascii"),
         "width": video_size,
         "height": video_size,
         "frames": video_frames,
