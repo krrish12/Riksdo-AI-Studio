@@ -291,7 +291,7 @@ private fun RiksdoApp() {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            listOf("Create", "Creator Hub", "Script Studio", "Trends", "Analytics", "Planner", "Drafts", "Profile", "Library").forEach { tab ->
+            listOf("Social", "Create", "Creator Hub", "Script Studio", "Trends", "Analytics", "Planner", "Drafts", "Profile", "Library").forEach { tab ->
                 FilterChip(
                     selected = selectedTab == tab,
                     onClick = { selectedTab = tab },
@@ -300,6 +300,7 @@ private fun RiksdoApp() {
             }
         }
         when (selectedTab) {
+            "Social" -> SocialHomeScreen()
             "Creator Hub" -> CreatorHubScreen(onUseTemplate = {
                 selectedTemplate = it
                 selectedTab = "Create"
