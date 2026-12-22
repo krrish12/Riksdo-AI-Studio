@@ -1,6 +1,6 @@
 # RIKSDO AI Studio
 
-RIKSDO AI Studio is an Android app and Spring Boot backend focused on **text-to-video generation only**. Users enter a text prompt, choose duration and aspect ratio, and receive an MP4 when a compatible RIKSDO inference runtime is connected.
+RIKSDO AI Studio is an Android app and Spring Boot backend for AI-assisted short-video creation, with a text-to-video creator and an optional external video provider. Users enter a text prompt, choose duration and aspect ratio, and receive an MP4 when a compatible RIKSDO inference runtime is connected.
 
 ## App features
 - Text-to-Video creation plus a Creator Hub with reusable prompt starters for cinematic nature, mini stories, motivation, food and product showcase videos.
@@ -60,6 +60,20 @@ Set `STUDIO_INFERENCE_BASE_URL` on the backend host to the HTTPS base URL of the
 
 The inference runtime uses `RIKSDO_TEXT_VIDEO_STEPS` to control temporal diffusion iterations (default `12`, bounded to 5–50). The default is tuned for the CPU-only free instance; increasing it may improve sampling refinement but will increase generation time. Configure it only in the Model API service environment.
 
+
+## Optional external video provider (fal.ai)
+
+The backend includes an optional fal.ai Veo 3.1 Lite text-to-video adapter. It uses fal's asynchronous queue API and returns the same job/status/result contract consumed by the Android app. The adapter requests 720p silent video so Telugu narration can be added separately in a later editing milestone.
+
+It is disabled by default. To enable it on the backend host, set these environment variables:
+
+- `RIKSDO_VIDEO_PROVIDER=fal`
+- `FAL_KEY=<secret stored only in the backend environment>`
+
+Keep `FAL_KEY` out of Android resources, Gradle properties, source control, logs, and client requests. The health endpoint reports whether the provider is configured, but never returns the key. Leave `RIKSDO_VIDEO_PROVIDER=local` to keep using the existing RIKSDO inference runtime.
+
+Veo 3.1 Lite accepts 4, 6, or 8 second outputs and 16:9 or 9:16 aspect ratios. The current app's 3-second and 5-second choices are mapped to the nearest supported 4-second and 6-second output; 12 seconds and 1:1 are rejected by this provider. The model page lists 720p silent output at $0.03 per generated second. Provider usage is paid and requires prepaid credits; do not enable paid generation or add billing details without an adult/guardian's involvement. No paid generation request is made merely by deploying this integration.
+
 ## Build Android
 Open the project in Android Studio and sync Gradle, or run:
 
@@ -76,6 +90,6 @@ STUDIO_API_BASE_URL=https://your-backend-host
 The default URL in the Gradle configuration is a placeholder and must be replaced with the deployed backend URL.
 
 ## Model status and limitations
-This app/backend change provides the text-to-video interface and job API contract. It does **not** mean a production-ready text-to-video model is already trained or deployed. The text-to-video pipeline first runs the RIKSDO text-to-image checkpoint to create a starting frame, then passes that frame and the original prompt into the RIKSDO temporal video checkpoint. The current temporal model is image-conditioned, so this two-stage pipeline is the supported text-prompt workflow; both checkpoints must be trained and mounted. The quality of the final video depends on both models and must be evaluated. The pipeline does not use a third-party generation API.
+This app/backend change provides the text-to-video interface and job API contract. It does **not** mean a production-ready text-to-video model is already trained or deployed. The text-to-video pipeline first runs the RIKSDO text-to-image checkpoint to create a starting frame, then passes that frame and the original prompt into the RIKSDO temporal video checkpoint. The current temporal model is image-conditioned, so this two-stage pipeline is the supported text-prompt workflow; both checkpoints must be trained and mounted. The quality of the final video depends on both models and must be evaluated. The default local pipeline does not use a third-party generation API. An optional fal.ai provider can be enabled separately as documented below.
 
 The project goal remains an independently trained RIKSDO model. Preserve the original checkpoint; use a separate experimental checkpoint for further training and evaluation. A normal free CPU web-service instance is not suitable for high-quality video inference.
