@@ -5,6 +5,10 @@ server:
 studio:
   inference:
     base-url: ${STUDIO_INFERENCE_BASE_URL:}
+  video:
+    provider: ${RIKSDO_VIDEO_PROVIDER:local}
+    fal:
+      api-key: ${FAL_KEY:}
 management:
   endpoints:
     web:
